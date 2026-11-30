@@ -15,11 +15,12 @@
 #
 # While the job runs, rejoin says on stderr how to stop it. COMMAND runs as a
 # program (through env), with /dev/null as stdin and with only the descriptors
-# 0, 1 and 2. Exits with status 1 if the job ended without recording COMMAND's
-# exit status (something killed the job's own shell), and with status 2 if it
-# gets no COMMAND. Keeps each job in $XDG_STATE_HOME/rejoin (by default
-# ~/.local/state/rejoin), in a directory named after COMMAND and a hash of the
-# current directory and the whole command. The directory holds:
+# 0, 1 and 2. Exits with status 125, which few commands use, if rejoin itself
+# fails, if it isn't given a COMMAND, or if the job ended without recording
+# COMMAND's exit status (something killed the job's own shell). Keeps each job
+# in $XDG_STATE_HOME/rejoin (by default ~/.local/state/rejoin), in a directory
+# named after COMMAND and a hash of the current directory and the whole
+# command. The directory holds:
 #
 #	command  the job's directory and command, as shell words
 #	output   COMMAND's stdout and stderr
@@ -31,17 +32,21 @@
 # DIR.new.* or DIR.old.* next to the job's; nothing reads those, so delete them
 # at will.
 
-set -euo pipefail
+set -eEuo pipefail
+# So that a failure of rejoin itself never passes for COMMAND's exit status
+trap 'exit 125' ERR
 
+# Prints the message $1 to stderr, then exits with status 125.
 die() {
 	echo "rejoin: $1" >&2
-	exit 2
+	exit 125
 }
 
+# Prints the message $1 and the usage to stderr, then exits with status 125.
 die_usage() {
 	echo "rejoin: $1" >&2
 	echo "Usage: rejoin COMMAND [ARG]..." >&2
-	exit 2
+	exit 125
 }
 
 # Runs as the job's own shell, in a session of its own (see start_job), so its
@@ -226,7 +231,7 @@ main() {
 	fi
 	if [[ ! $code =~ ^[0-9]{1,3}$ ]]; then
 		echo "rejoin: the job ended without recording the exit status of its command, so something killed the job's shell" >&2
-		exit 1
+		exit 125
 	fi
 	exit "$code"
 }

@@ -300,19 +300,23 @@ describe("rejoin", () => {
 		expect(await entries()).toEqual([]);
 	});
 
-	it("exits with status 1, after the output, when something killed the job's shell before it recorded the status", async () => {
+	it("exits with status 125, after the output, when something killed the job's shell before it recorded the status", async () => {
 		const waiter = start(held_args());
 		const job = await the_held_job();
 		process.kill(-Number(job.pid), "SIGKILL");
-		expect(await waiter.closed).toBe(1);
+		expect(await waiter.closed).toBe(125);
 		expect(waiter.stdout()).toBe("held\nto stderr\n");
 		expect(waiter.stderr()).toContain("rejoin: the job ended without recording the exit status of its command, so something killed the job's shell\n");
 		expect(await entries()).toEqual([]);
 	});
 
-	it("exits with status 2 when it gets no COMMAND", () => {
+	it("exits with status 125 when it isn't given a COMMAND, or when it fails itself", async () => {
 		const result = rejoin([]);
-		expect(result.status).toBe(2);
+		expect(result.status).toBe(125);
 		expect(result.stderr).toBe("rejoin: expected a COMMAND\nUsage: rejoin COMMAND [ARG]...\n");
+		// mkdir fails under a file
+		await writeFile(join(root, "file"), "");
+		const failed = spawnSync(SCRIPT, ["true"], { cwd: work, encoding: "utf8", env: { ...process.env, XDG_STATE_HOME: join(root, "file") }, timeout: 5_000 });
+		expect(failed.status).toBe(125);
 	});
 });
