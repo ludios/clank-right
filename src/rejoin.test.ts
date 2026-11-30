@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { A } from "ayy";
@@ -37,10 +37,13 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	// So that every job ends before its directory goes, even if the test failed
-	await rm(hold, { force: true });
-	await until(async () => (await jobs()).every((job) => job.pid === "" || !group_exists(Number(job.pid))), "every job has ended");
-	await rm(root, { recursive: true, force: true });
+	try {
+		// So that every job ends before its directory goes, even if the test failed
+		await rm(hold, { force: true });
+		await until(async () => (await jobs()).every((job) => job.pid !== "" && !group_exists(Number(job.pid))), "every job has ended");
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 /** The arguments for rejoin that run HELD. */
@@ -189,8 +192,10 @@ async function runs(): Promise<number> {
  */
 async function the_held_job(): Promise<Job> {
 	await until(async () => (await runs()) === 1 && (await jobs())[0]?.pid !== "", "HELD has started");
-	const [job, ...others] = await jobs();
-	A(job !== undefined && others.length === 0, "exactly one job must exist");
+	const all = await jobs();
+	A.eq(all.length, 1, "exactly one job must exist");
+	const [job] = all;
+	A(job !== undefined);
 	return job;
 }
 
@@ -198,7 +203,8 @@ describe("rejoin", () => {
 	it("runs COMMAND in the current directory, prints its stdout and stderr, exits with its status, then deletes the job", async () => {
 		const result = rejoin(["sh", "-c", "pwd; echo to stderr >&2; exit 3"]);
 		expect(result.status).toBe(3);
-		expect(result.stdout).toBe(work + "\nto stderr\n");
+		// The job's shell gets its directory from getcwd, which resolves symbolic links
+		expect(result.stdout).toBe((await realpath(work)) + "\nto stderr\n");
 		expect(result.stderr).toMatch(/^rejoin: started the job in /);
 		expect(await entries()).toEqual([]);
 	});
@@ -228,7 +234,7 @@ describe("rejoin", () => {
 		expect(await entries()).toEqual([]);
 	});
 
-	it("prints at once the output of a job that ended while no rejoin waited for it, then starts the command anew", async () => {
+	it("prints at once the output of a job that ended before any rejoin came for it, then starts the command anew", async () => {
 		const first = start(held_args());
 		const job = await the_held_job();
 		process.kill(-first.pid, "SIGKILL");

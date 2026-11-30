@@ -93,8 +93,8 @@ run_job "$@"' rejoin-job "$dir" "$lock" "$@" < /dev/null > /dev/null 2>&1
 
 # Creates the job for COMMAND ($3...) to run in directory $2, at the path $1,
 # and starts it, unless a job is already there. A job appears there whole, by a
-# rename, and already locked, so another rejoin never finds a job that has no
-# output file yet, nor one that has neither ended nor started. Sets
+# rename, and already locked, so another rejoin always finds all of its files,
+# and finds the job locked until it has ended. Sets
 # creator_lock to a file descriptor that holds the new job's lock, shared with
 # the job's shell. Leaves it empty, and sets create_error to what mv said, if
 # the job couldn't be put in place, as when another rejoin's job got there
@@ -123,15 +123,29 @@ create_job() {
 	start_job "$dir" "$creator_lock" "$@"
 }
 
+# Opens the file $2 for reading, as a new file descriptor whose number goes in
+# the variable named $1. Returns 1, without a word, if it can't.
+open_quietly() {
+	local -n fd_var=$1
+	# The braces keep the 2> from applying to the rest of the shell, as
+	# exec's own redirections do.
+	{
+		# shellcheck disable=SC2034 # this sets the variable named $1
+		exec {fd_var}< "$2"
+	} 2> /dev/null
+}
+
 # Opens the lock, output and status files of the job in directory $1 as the
 # file descriptors lock, output and status, so that they stay readable after
-# another rejoin deletes the job. Returns 1, with none of them open, if no job
-# is there, or if the job there changed while they were being opened.
+# another rejoin deletes the job. Returns 1, with none of them open, if there
+# isn't a job there, or if the job there changed while they were being opened.
 open_job() {
 	local dir=$1
-	{ exec {lock}< "$dir/lock"; } 2> /dev/null || return 1
-	if { exec {output}< "$dir/output"; } 2> /dev/null; then
-		if { exec {status}< "$dir/status"; } 2> /dev/null; then
+	if ! open_quietly lock "$dir/lock"; then
+		return 1
+	fi
+	if open_quietly output "$dir/output"; then
+		if open_quietly status "$dir/status"; then
 			# A job is deleted only after it has ended, and created whole,
 			# so if the lock that we opened first is still the job's
 			# lock, the output and status files are that job's too.
@@ -172,7 +186,7 @@ main() {
 			break
 		fi
 		if (( ++tries == 1000 )); then
-			die "couldn't open the job in $dir${create_error:+ (mv said: $create_error)}; delete that directory if no rejoin is deleting it"
+			die "couldn't open the job in $dir${create_error:+ (mv said: $create_error)}; delete that directory unless a rejoin is deleting it"
 		fi
 		sleep 0.01
 	done
