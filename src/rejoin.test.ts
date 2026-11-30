@@ -242,6 +242,18 @@ describe("rejoin", () => {
 		expect(await jobs()).toEqual([]);
 	});
 
+	it("gives every one of many rejoins of a quick command, started at once, the command's output and status", async () => {
+		// A rejoin that comes after another rejoin's job has ended and gone starts the command anew, so this can't count the runs
+		for (let round = 0; round < 20; round++) {
+			const waiters = Array.from({ length: 20 }, () => start(["sh", "-c", "echo quick; exit 7"]));
+			for (const waiter of waiters) {
+				expect(await waiter.closed).toBe(7);
+				expect(waiter.stdout()).toBe("quick\n");
+			}
+		}
+		expect(await jobs()).toEqual([]);
+	});
+
 	it("runs a job of its own for the same command in another directory, and for other arguments", async () => {
 		const other = join(root, "other");
 		await mkdir(other);

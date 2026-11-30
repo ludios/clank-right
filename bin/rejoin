@@ -76,8 +76,9 @@ run_job "$@"' rejoin-job "$dir" "$lock" "$@" < /dev/null > /dev/null 2>&1
 # rename, and already locked, so another rejoin never finds a job that has no
 # output file yet, nor one that has neither ended nor started. Sets
 # creator_lock to a file descriptor that holds the new job's lock, shared with
-# the job's shell, or leaves it empty if another rejoin's job got there first.
-# Never call it in a condition, which would turn off set -e inside it.
+# the job's shell. Leaves it empty, and sets create_error to what mv said, if
+# the job couldn't be put in place, as when another rejoin's job got there
+# first. Never call it in a condition, which would turn off set -e inside it.
 create_job() {
 	local dir=$1 cwd=$2
 	shift 2
@@ -93,13 +94,10 @@ create_job() {
 	} > "$new/command"
 	exec {creator_lock}> "$new/lock"
 	flock -x "$creator_lock"
-	if ! mv --no-copy -T -- "$new" "$dir" 2> /dev/null; then
+	if ! create_error=$(mv -T -- "$new" "$dir" 2>&1); then
 		exec {creator_lock}>&-
 		creator_lock=
 		rm -rf -- "$new"
-		if [[ ! -d $dir ]]; then
-			die "couldn't move $new to $dir"
-		fi
 		return
 	fi
 	start_job "$dir" "$creator_lock" "$@"
@@ -141,9 +139,11 @@ main() {
 	dir=$root/${name:0:40}-${hash:0:16}
 	mkdir -p -- "$root"
 
-	# open_job fails only while another rejoin deletes the job; 1000 tries
-	# take at least 10 seconds, far longer than any deletion should.
-	local lock output status creator_lock='' tries=0
+	# open_job fails while another rejoin's job appears or goes, and create_job
+	# fails when another rejoin's job got there first, which may then end and
+	# go before open_job; either way, the next try settles it. 1000 tries take
+	# at least 10 seconds, far longer than any of that should.
+	local lock output status creator_lock='' create_error='' tries=0
 	while true; do
 		if [[ ! -e $dir ]]; then
 			create_job "$dir" "$cwd" "$@"
@@ -152,7 +152,7 @@ main() {
 			break
 		fi
 		if (( ++tries == 1000 )); then
-			die "couldn't open the job in $dir; delete that directory if no rejoin is deleting it"
+			die "couldn't open the job in $dir${create_error:+ (mv said: $create_error)}; delete that directory if no rejoin is deleting it"
 		fi
 		sleep 0.01
 	done
