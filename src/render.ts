@@ -6,9 +6,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { A } from "ayy";
 import vento from "ventojs";
-import auto_trim, { defaultTags } from "ventojs/plugins/auto_trim.js";
+import { defaultTags } from "ventojs/plugins/auto_trim.js";
 import { HEADER_OPEN, split_header, type ProjectOptions } from "./config.ts";
 import { split_sections, type Section } from "./sections.ts";
+import standalone_trim from "./standalone_trim.ts";
 
 /** This checkout of clank-right. */
 export const TOOL_DIR = join(import.meta.dirname, "..");
@@ -55,8 +56,9 @@ export function is_template_heading(heading: string): boolean {
 }
 
 const env = vento({ includes: TEMPLATE_DIR, strict: true });
-// With `include` trimmed like the block tags, a partial included on a line of its own leaves no extra newline.
-env.use(auto_trim({ tags: [...defaultTags, "include"] }));
+// Vento's auto_trim plugin names the tags that print nothing. With `include` removed like them, a partial included on
+// a line of its own leaves no extra newline.
+env.use(standalone_trim([...defaultTags, "include"]));
 
 /**
  * @param file A template's file name in templates/.
