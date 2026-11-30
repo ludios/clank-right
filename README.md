@@ -45,8 +45,8 @@ Without `DIR`s, `check` and `update` go through every repository listed in
 
 `review-copy` prints the `AGENTS.md` committed at `DIR`'s `HEAD` as the
 template renders it for agents that review commits: without the instructions
-about asking Astra, saving tokens, committing alongside other sessions and
-getting commits reviewed. It exits with status 1 if that `AGENTS.md` isn't
+about asking Astra, saving tokens, outliving window reloads, committing
+alongside other sessions and getting commits reviewed. It exits with status 1 if that `AGENTS.md` isn't
 what the template makes of it (for example, if the template has changed since
 the last `update`), since the copy could then have different rules than the
 committed file.

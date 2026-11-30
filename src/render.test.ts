@@ -137,10 +137,10 @@ describe("render", () => {
 
 	it("gives the review-commits commands an --extra for each of reviewers_extra", async () => {
 		const plain = await render_with({});
-		expect(plain).toContain("\n\treview-commits <sha>\n");
-		expect(plain).toContain("either run `review-commits <sha>` once for each commit, or review the whole batch at once with `review-commits <sha before your first commit>..");
+		expect(plain).toContain("\n\trejoin review-commits <sha>\n");
+		expect(plain).toContain("either run `rejoin review-commits <sha>` once for each commit, or review the whole batch at once with `rejoin review-commits <sha before your first commit>..");
 		const adding = await render_with({ reviewers_extra: ["model-1.2:focus", "other-model"] });
-		const command = "review-commits --extra model-1.2:focus --extra other-model";
+		const command = "rejoin review-commits --extra model-1.2:focus --extra other-model";
 		expect(adding).toContain("\n\t" + command + " <sha>\n");
 		expect(adding).toContain("either run `" + command + " <sha>` once for each commit, or review the whole batch at once with `" + command + " <sha before your first commit>..");
 		expect(adding).toContain("\n`review-commits` runs the reviewers in a `git clone --shared`");
@@ -208,7 +208,7 @@ describe("render", () => {
 		const input: Partial<RenderInput> = { project_sections: [{ heading: "Before committing", body: "\tpnpm test" }] };
 		const full = await render_with({}, input);
 		const review = await render_with({}, { ...input, in_code_review: true });
-		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about asking Astra, saving tokens, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
+		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about asking Astra, saving tokens, outliving window reloads, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
 		expect(review).not.toContain("Using git safely");
 		const making_changes = new Set(["Avoid consuming tokens in excess", "Using git safely", "Code review after each commit"]);
 		const astra = "\n\nIf you're Claude, you can also ask Astra to rewrite stuff, with the `codex exec` command shown earlier in this file.";
@@ -216,6 +216,10 @@ describe("render", () => {
 		const expected = split_sections(split_header(full)!.body).sections.filter((section) => !making_changes.has(section.heading));
 		const english = expected.find((section) => section.heading === "English")!;
 		english.body = english.body.replace(astra, "");
+		const reloads = /\n\nA reload of the VS Code window stops the CLI that runs you[^\n]*/;
+		const environment = expected.find((section) => section.heading === "Environment")!;
+		expect(environment.body).toMatch(reloads);
+		environment.body = environment.body.replace(reloads, "");
 		const commit_template = "\n\nAutomatically commit your changes with this commit template:\n\n";
 		expect(full).toContain(commit_template);
 		const commits = expected.find((section) => section.heading === "Commit sizes and messages")!;
