@@ -13,12 +13,13 @@
 # deletes the job, so the next rejoin of that command starts it anew. Every
 # rejoin that came for the job before the deletion prints the output too.
 #
-# While the job runs, rejoin says on stderr how to stop it. COMMAND's stdin is /dev/null. Exits with status 1 if the job
-# ended without recording COMMAND's exit status (something killed the job's
-# own shell), and with status 2 if it gets no COMMAND. Keeps each job in
-# $XDG_STATE_HOME/rejoin (by default ~/.local/state/rejoin), in a directory
-# named after COMMAND and a hash of the current directory and the whole
-# command. The directory holds:
+# While the job runs, rejoin says on stderr how to stop it. COMMAND runs as a
+# program (through env), with /dev/null as stdin and with only the descriptors
+# 0, 1 and 2. Exits with status 1 if the job ended without recording COMMAND's
+# exit status (something killed the job's own shell), and with status 2 if it
+# gets no COMMAND. Keeps each job in $XDG_STATE_HOME/rejoin (by default
+# ~/.local/state/rejoin), in a directory named after COMMAND and a hash of the
+# current directory and the whole command. The directory holds:
 #
 #	command  the job's directory and command, as shell words
 #	output   COMMAND's stdout and stderr
@@ -50,14 +51,25 @@ die_usage() {
 # it exits, and COMMAND doesn't get), and the rest is COMMAND.
 # shellcheck disable=SC2329 # start_job runs it in the job's shell
 run_job() {
-	local dir=$1 lock=$2
+	local dir=$1 lock=$2 fd
 	shift 2
 	# A trapped signal, unlike an ignored one, is reset to its default for
 	# COMMAND, which still dies from it; this shell lives on to record
 	# COMMAND's status.
 	trap : HUP INT TERM
 	echo "$$" > "$dir/pid"
-	"$@" {lock}<&- < /dev/null > "$dir/output" 2>&1
+	# Closes what the caller of rejoin passed on besides stdin, stdout and
+	# stderr, so that the job never keeps open a pipe that someone waits on.
+	# The glob's own descriptor is listed too, but already closed.
+	for fd in /proc/"$$"/fd/*; do
+		fd=${fd##*/}
+		if (( fd > 2 && fd != lock )); then
+			{ exec {fd}<&-; } 2> /dev/null || true
+		fi
+	done
+	# env runs COMMAND as a program, and never as a builtin or function of
+	# this shell, which could end the shell or take its lock.
+	env -- "$@" {lock}<&- < /dev/null > "$dir/output" 2>&1
 	echo "$?" > "$dir/status"
 }
 

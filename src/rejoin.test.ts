@@ -203,6 +203,15 @@ describe("rejoin", () => {
 		expect(await entries()).toEqual([]);
 	});
 
+	it("runs COMMAND as a program, with only the descriptors 0, 1 and 2, even when rejoin has more", () => {
+		const fds = spawnSync(SCRIPT, ["sh", "-c", "ls /proc/$$/fd; true"], { cwd: work, encoding: "utf8", env: { ...process.env, XDG_STATE_HOME: state }, stdio: ["pipe", "pipe", "pipe", "pipe"], timeout: 5_000 });
+		expect(fds.status).toBe(0);
+		expect(fds.stdout).toBe("0\n1\n2\n");
+		const builtin = rejoin(["cd", "/"]);
+		expect(builtin.status).toBe(127);
+		expect(builtin.stdout).toContain("cd");
+	});
+
 	it("keeps the job running when rejoin's process group is killed, and the same command rejoins it rather than starting it again", async () => {
 		const first = start(held_args());
 		await the_held_job();
