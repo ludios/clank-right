@@ -26,6 +26,10 @@
 #	status   COMMAND's exit status, once COMMAND has exited
 #	pid      the process group ID of the job
 #	lock     flock(1)ed exclusively by the job while it runs
+#
+# A rejoin killed while it creates or deletes a job can leave a directory
+# DIR.new.* or DIR.old.* next to the job's; nothing reads those, so delete them
+# at will.
 
 set -euo pipefail
 
@@ -181,10 +185,16 @@ main() {
 	read -r code <&"$status" || true
 	cat <&"$output"
 	# Of the rejoins that print this job's output, whichever gets the lock
-	# alone first deletes the job.
+	# alone first deletes the job. Renaming it away first makes it go at once,
+	# so a rejoin killed while it deletes the files never leaves a job that no
+	# rejoin can open.
 	flock -u "$lock"
 	if flock -x -n "$lock" && [[ /dev/fd/$lock -ef $dir/lock ]]; then
-		rm -rf -- "$dir" || echo "rejoin: couldn't delete $dir" >&2
+		local old
+		old=$(mktemp -d "$dir.old.XXXXXX")
+		if mv -T -- "$dir" "$old"; then
+			rm -rf -- "$old"
+		fi
 	fi
 	if [[ ! $code =~ ^[0-9]{1,3}$ ]]; then
 		echo "rejoin: the job ended without recording the exit status of its command, so something killed the job's shell" >&2

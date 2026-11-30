@@ -163,6 +163,17 @@ async function jobs(): Promise<Job[]> {
 }
 
 /**
+ * @returns The name of everything in `state`/rejoin: jobs, and anything that a rejoin left behind.
+ */
+async function entries(): Promise<string[]> {
+	try {
+		return await readdir(join(state, "rejoin"));
+	} catch {
+		return [];
+	}
+}
+
+/**
  * @returns How many times HELD has run.
  */
 async function runs(): Promise<number> {
@@ -189,7 +200,7 @@ describe("rejoin", () => {
 		expect(result.status).toBe(3);
 		expect(result.stdout).toBe(work + "\nto stderr\n");
 		expect(result.stderr).toMatch(/^rejoin: started the job in /);
-		expect(await readdir(join(state, "rejoin"))).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("keeps the job running when rejoin's process group is killed, and the same command rejoins it rather than starting it again", async () => {
@@ -204,7 +215,7 @@ describe("rejoin", () => {
 		expect(await second.closed).toBe(0);
 		expect(second.stdout()).toBe("held\nto stderr\ndone\n");
 		expect(await runs()).toBe(1);
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("prints at once the output of a job that ended while no rejoin waited for it, then starts the command anew", async () => {
@@ -220,7 +231,7 @@ describe("rejoin", () => {
 		expect(second.stdout).toBe("held\nto stderr\ndone\n");
 		expect(second.stderr).toMatch(/^rejoin: the job that started at .* has ended; its output follows\n$/);
 		expect(await runs()).toBe(1);
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 
 		const third = rejoin(held_args());
 		expect(third.status).toBe(0);
@@ -239,7 +250,7 @@ describe("rejoin", () => {
 			expect(waiter.stdout()).toBe("held\nto stderr\ndone\n");
 		}
 		expect(await runs()).toBe(1);
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("gives every one of many rejoins of a quick command, started at once, the command's output and status", async () => {
@@ -251,7 +262,7 @@ describe("rejoin", () => {
 				expect(waiter.stdout()).toBe("quick\n");
 			}
 		}
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("runs a job of its own for the same command in another directory, and for other arguments", async () => {
@@ -275,7 +286,7 @@ describe("rejoin", () => {
 		expect(spawnSync("bash", ["-c", kill]).status).toBe(0);
 		expect(await waiter.closed).toBe(143);
 		expect(waiter.stdout()).toBe("held\nto stderr\n");
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("exits with status 1, after the output, when something killed the job's shell before it recorded the status", async () => {
@@ -285,7 +296,7 @@ describe("rejoin", () => {
 		expect(await waiter.closed).toBe(1);
 		expect(waiter.stdout()).toBe("held\nto stderr\n");
 		expect(waiter.stderr()).toContain("rejoin: the job ended without recording the exit status of its command, so something killed the job's shell\n");
-		expect(await jobs()).toEqual([]);
+		expect(await entries()).toEqual([]);
 	});
 
 	it("exits with status 2 when it gets no COMMAND", () => {
