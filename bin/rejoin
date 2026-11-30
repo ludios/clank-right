@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Usage: rejoin COMMAND [ARG]...
+#
+# Runs COMMAND in the current directory as a job that can outlive this rejoin,
+# waits for the job to end, prints its output (COMMAND's stdout and stderr,
+# together) to stdout, and exits with COMMAND's exit status. If this rejoin is
+# killed while it waits (for example, because a VS Code window reload stopped
+# the Claude Code CLI that ran it), the job keeps running.
+#
+# Running the same command in the same directory again rejoins the job instead
+# of starting a second one: it waits for the job if the job is still running,
+# then prints the job's output. Once a rejoin has printed the output, it
+# deletes the job, so the next rejoin of that command starts it anew. Every
+# rejoin that came for the job before the deletion prints the output too.
+#
+# Before it waits, rejoin says on stderr where the output so far is and how to
+# stop the job. COMMAND's stdin is /dev/null. Exits with status 1 if the job
+# ended without recording COMMAND's exit status (something killed the job's
+# own shell), and with status 2 if it gets no COMMAND. Keeps each job in
+# $XDG_STATE_HOME/rejoin (by default ~/.local/state/rejoin), in a directory
+# named after COMMAND and a hash of the current directory and the whole
+# command. The directory holds:
+#
+#	command  the job's directory and command, as shell words
+#	output   COMMAND's stdout and stderr
+#	status   COMMAND's exit status, once COMMAND has exited
+#	pid      the process group ID of the job
+#	lock     flock(1)ed exclusively by the job while it runs
+
+set -euo pipefail
+
+die() {
+	echo "rejoin: $1" >&2
+	exit 2
+}
+
+die_usage() {
+	echo "rejoin: $1" >&2
+	echo "Usage: rejoin COMMAND [ARG]..." >&2
+	exit 2
+}
+
+# Runs as the job's own shell, in a session of its own (see start_job), so its
+# PID is also the ID of the job's process group. Records that PID, runs
+# COMMAND, then records COMMAND's exit status. $1 is the job's directory, $2
+# the file descriptor that holds the job's lock (which this shell keeps until
+# it exits, and COMMAND doesn't get), and the rest is COMMAND.
+# shellcheck disable=SC2329 # start_job runs it in the job's shell
+run_job() {
+	local dir=$1 lock=$2
+	shift 2
+	# A trapped signal, unlike an ignored one, is reset to its default for
+	# COMMAND, which still dies from it; this shell lives on to record
+	# COMMAND's status.
+	trap : HUP INT TERM
+	echo "$$" > "$dir/pid"
+	"$@" {lock}<&- < /dev/null > "$dir/output" 2>&1
+	echo "$?" > "$dir/status"
+}
+
+# Starts COMMAND ($3...) as the job in directory $1, whose lock this rejoin
+# holds through file descriptor $2. The job's shell gets that descriptor, and
+# so holds the lock until it exits. setsid --fork puts the job in a session of
+# its own and orphans it at once, so neither a signal to this rejoin's process
+# group nor a kill of this rejoin's process tree reaches it.
+start_job() {
+	local dir=$1 lock=$2
+	shift 2
+	# shellcheck disable=SC2016 # "$@" is for the job's shell to expand
+	setsid --fork bash -c "$(declare -f run_job)"'
+run_job "$@"' rejoin-job "$dir" "$lock" "$@" < /dev/null > /dev/null 2>&1
+}
+
+# Creates the job for COMMAND ($3...) to run in directory $2, at the path $1,
+# and starts it, unless a job is already there. A job appears there whole, by a
+# rename, and already locked, so another rejoin never finds a job that has no
+# output file yet, nor one that has neither ended nor started. Sets
+# creator_lock to a file descriptor that holds the new job's lock, shared with
+# the job's shell, or leaves it empty if another rejoin's job got there first.
+# Never call it in a condition, which would turn off set -e inside it.
+create_job() {
+	local dir=$1 cwd=$2
+	shift 2
+	local new
+	new=$(mktemp -d "$dir.new.XXXXXX")
+	: > "$new/output"
+	: > "$new/status"
+	: > "$new/pid"
+	{
+		printf 'cd %q &&' "$cwd"
+		printf ' %q' "$@"
+		echo
+	} > "$new/command"
+	exec {creator_lock}> "$new/lock"
+	flock -x "$creator_lock"
+	if ! mv --no-copy -T -- "$new" "$dir" 2> /dev/null; then
+		exec {creator_lock}>&-
+		creator_lock=
+		rm -rf -- "$new"
+		if [[ ! -d $dir ]]; then
+			die "couldn't move $new to $dir"
+		fi
+		return
+	fi
+	start_job "$dir" "$creator_lock" "$@"
+}
+
+# Opens the lock, output and status files of the job in directory $1 as the
+# file descriptors lock, output and status, so that they stay readable after
+# another rejoin deletes the job. Returns 1, with none of them open, if no job
+# is there, or if the job there changed while they were being opened.
+open_job() {
+	local dir=$1
+	{ exec {lock}< "$dir/lock"; } 2> /dev/null || return 1
+	if { exec {output}< "$dir/output"; } 2> /dev/null; then
+		if { exec {status}< "$dir/status"; } 2> /dev/null; then
+			# A job is deleted only after it has ended, and created whole,
+			# so if the lock that we opened first is still the job's
+			# lock, the output and status files are that job's too.
+			if [[ /dev/fd/$lock -ef $dir/lock ]]; then
+				return 0
+			fi
+			exec {status}<&-
+		fi
+		exec {output}<&-
+	fi
+	exec {lock}<&-
+	return 1
+}
+
+main() {
+	if (( $# == 0 )); then
+		die_usage "expected a COMMAND"
+	fi
+	local root=${XDG_STATE_HOME:-$HOME/.local/state}/rejoin
+	local cwd hash name dir
+	cwd=$(pwd -P)
+	hash=$(printf '%s\0' "$cwd" "$@" | sha256sum)
+	name=${1##*/}
+	name=${name//[^A-Za-z0-9._-]/_}
+	dir=$root/${name:0:40}-${hash:0:16}
+	mkdir -p -- "$root"
+
+	# open_job fails only while another rejoin deletes the job; 1000 tries
+	# take at least 10 seconds, far longer than any deletion should.
+	local lock output status creator_lock='' tries=0
+	while true; do
+		if [[ ! -e $dir ]]; then
+			create_job "$dir" "$cwd" "$@"
+		fi
+		if open_job "$dir"; then
+			break
+		fi
+		if (( ++tries == 1000 )); then
+			die "couldn't open the job in $dir; delete that directory if no rejoin is deleting it"
+		fi
+		sleep 0.01
+	done
+
+	# The lock file is written only when the job is created, and stays
+	# readable through its descriptor even if another rejoin deletes the job.
+	local started qdir
+	started=$(date -r "/dev/fd/$lock" '+%F %T')
+	printf -v qdir '%q' "$dir"
+	if [[ -n $creator_lock ]]; then
+		# The job's shell has its own copy of this descriptor, which keeps
+		# the lock held until the job ends.
+		exec {creator_lock}>&-
+		echo "rejoin: started the job in $dir" >&2
+	elif flock -s -n "$lock"; then
+		echo "rejoin: the job that started at $started has ended; its output follows" >&2
+	else
+		echo "rejoin: rejoined the job that started at $started, in $dir" >&2
+	fi
+	if ! flock -s -n "$lock"; then
+		echo "rejoin: its output so far is in $qdir/output. Killing rejoin doesn't stop the job; this does: kill -- -\$(< $qdir/pid)" >&2
+		flock -s "$lock"
+	fi
+
+	local code=
+	read -r code <&"$status" || true
+	cat <&"$output"
+	# Of the rejoins that print this job's output, whichever gets the lock
+	# alone first deletes the job.
+	flock -u "$lock"
+	if flock -x -n "$lock" && [[ /dev/fd/$lock -ef $dir/lock ]]; then
+		rm -rf -- "$dir" || echo "rejoin: couldn't delete $dir" >&2
+	fi
+	if [[ ! $code =~ ^[0-9]{1,3}$ ]]; then
+		echo "rejoin: the job ended without recording the exit status of its command, so something killed the job's shell" >&2
+		exit 1
+	fi
+	exit "$code"
+}
+
+main "$@"
