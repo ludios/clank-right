@@ -2,19 +2,18 @@
 # Usage: rejoin COMMAND [ARG]...
 #
 # Runs COMMAND in the current directory as a job that can outlive this rejoin,
-# waits for the job to end, prints its output (COMMAND's stdout and stderr,
-# together) to stdout, and exits with COMMAND's exit status. If this rejoin is
+# prints the job's output (COMMAND's stdout and stderr, together) to stdout as
+# it comes, and once the job has ended, exits with COMMAND's exit status. If this rejoin is
 # killed while it waits (for example, because a VS Code window reload stopped
 # the Claude Code CLI that ran it), the job keeps running.
 #
 # Running the same command in the same directory again rejoins the job instead
 # of starting a second one: it waits for the job if the job is still running,
-# then prints the job's output. Once a rejoin has printed the output, it
+# and prints the job's output either way. Once a rejoin has printed the output, it
 # deletes the job, so the next rejoin of that command starts it anew. Every
 # rejoin that came for the job before the deletion prints the output too.
 #
-# Before it waits, rejoin says on stderr where the output so far is and how to
-# stop the job. COMMAND's stdin is /dev/null. Exits with status 1 if the job
+# While the job runs, rejoin says on stderr how to stop it. COMMAND's stdin is /dev/null. Exits with status 1 if the job
 # ended without recording COMMAND's exit status (something killed the job's
 # own shell), and with status 2 if it gets no COMMAND. Keeps each job in
 # $XDG_STATE_HOME/rejoin (by default ~/.local/state/rejoin), in a directory
@@ -161,25 +160,42 @@ main() {
 		sleep 0.01
 	done
 
-	# The lock file is written only when the job is created, and stays
-	# readable through its descriptor even if another rejoin deletes the job.
-	local started qdir
+	# The lock file is written only when the job is created, and the status
+	# file only when COMMAND has exited; both stay readable through their
+	# descriptors even after another rejoin deletes the job.
+	local started
 	started=$(date -r "/dev/fd/$lock" '+%F %T')
-	printf -v qdir '%q' "$dir"
 	if [[ -n $creator_lock ]]; then
 		# The job's shell has its own copy of this descriptor, which keeps
 		# the lock held until the job ends.
 		exec {creator_lock}>&-
 		echo "rejoin: started the job in $dir" >&2
-	elif flock -s -n "$lock"; then
-		echo "rejoin: the job that started at $started has ended; its output follows" >&2
+	elif [[ -s /dev/fd/$status ]] || flock -s -n "$lock"; then
+		echo "rejoin: here is the output of the run that started at $started, which had ended before this rejoin came; to run the command anew, run it again" >&2
 	else
 		echo "rejoin: rejoined the job that started at $started, in $dir" >&2
 	fi
-	if ! flock -s -n "$lock"; then
-		echo "rejoin: its output so far is in $qdir/output. Killing rejoin doesn't stop the job; this does: kill -- -\$(< $qdir/pid)" >&2
-		flock -s "$lock"
+	if [[ ! -s /dev/fd/$status ]] && ! flock -s -n "$lock"; then
+		# The job's shell writes its PID as soon as it starts, and the job
+		# stays in place until it ends.
+		local pid=''
+		while [[ -z $pid ]] && ! flock -s -n "$lock"; do
+			{ read -r pid < "$dir/pid"; } 2> /dev/null || true
+			sleep 0.01
+		done
+		if [[ -n $pid ]]; then
+			echo "rejoin: killing rejoin doesn't stop the job; this does: kill -- -$pid" >&2
+		fi
+		# Each cat goes on from where the last one stopped, since they all
+		# share the descriptor's offset. flock -w returns as soon as the job
+		# ends, or after a second.
+		until flock -s -w 1 "$lock"; do
+			cat <&"$output"
+		done
 	fi
+	# This also waits for a job's shell that has written the status but not
+	# yet exited, so that the job is deleted below.
+	flock -s "$lock"
 
 	local code=
 	read -r code <&"$status" || true

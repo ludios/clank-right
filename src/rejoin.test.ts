@@ -211,6 +211,7 @@ describe("rejoin", () => {
 
 		const second = start(held_args());
 		await until(() => second.stderr().includes("rejoin: rejoined the job that started at "), "the second rejoin has rejoined the job");
+		await until(() => second.stdout() === "held\nto stderr\n", "the second rejoin has printed the output so far");
 		await rm(hold);
 		expect(await second.closed).toBe(0);
 		expect(second.stdout()).toBe("held\nto stderr\ndone\n");
@@ -229,7 +230,7 @@ describe("rejoin", () => {
 		const second = rejoin(held_args());
 		expect(second.status).toBe(0);
 		expect(second.stdout).toBe("held\nto stderr\ndone\n");
-		expect(second.stderr).toMatch(/^rejoin: the job that started at .* has ended; its output follows\n$/);
+		expect(second.stderr).toMatch(/^rejoin: here is the output of the run that started at [-0-9]+ [:0-9]+, which had ended before this rejoin came; to run the command anew, run it again\n$/);
 		expect(await runs()).toBe(1);
 		expect(await entries()).toEqual([]);
 
@@ -279,10 +280,11 @@ describe("rejoin", () => {
 
 	it("stops the job with the kill command that it prints, and exits with the status that the job records", async () => {
 		const waiter = start(held_args());
-		await the_held_job();
+		const job = await the_held_job();
 		await until(() => waiter.stderr().includes("this does: "), "rejoin has said how to stop the job");
-		const kill = /this does: (kill .*)\n/.exec(waiter.stderr())?.[1];
-		A(kill !== undefined, "rejoin must print a kill command on a line of its own");
+		const [, kill, pgid] = /this does: (kill -- -([0-9]+))\n/.exec(waiter.stderr()) ?? [];
+		A(kill !== undefined, "rejoin must end a line with a kill command for a process group");
+		expect(pgid).toBe(job.pid);
 		expect(spawnSync("bash", ["-c", kill]).status).toBe(0);
 		expect(await waiter.closed).toBe(143);
 		expect(waiter.stdout()).toBe("held\nto stderr\n");
