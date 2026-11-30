@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { A } from "ayy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { until } from "./until.ts";
 
 const SCRIPT = join(import.meta.dirname, "..", "bin", "rejoin");
 
@@ -97,23 +98,6 @@ function start(args: string[], cwd = work): Running {
 		});
 	});
 	return { pid: child.pid, stdout: () => stdout, stderr: () => stderr, closed };
-}
-
-/**
- * Checks `condition` every 20 ms until it holds.
- *
- * @param condition What to wait for.
- * @param what Describes `condition`, for the error if it never holds.
- * @throws Error if `condition` doesn't hold within 3 seconds, which is less than a test may take.
- */
-async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
-	const deadline = Date.now() + 3_000;
-	while (!(await condition())) {
-		if (Date.now() > deadline) {
-			throw new Error("timed out waiting until " + what);
-		}
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
 }
 
 /**

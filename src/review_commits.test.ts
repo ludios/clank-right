@@ -6,6 +6,7 @@ import { A } from "ayy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { git } from "./git.ts";
 import { AGENTS_MD, regenerate } from "./project.ts";
+import { until } from "./until.ts";
 
 const SCRIPT = join(import.meta.dirname, "..", "bin", "review-commits");
 const PROMPTS = join(import.meta.dirname, "..", "review-prompts");
@@ -221,23 +222,6 @@ function review_commits(args: string[], fail = ""): { status: number | null; std
 	// A test can't time out while spawnSync blocks, so spawnSync has a timeout of its own
 	const result = spawnSync(SCRIPT, args, { cwd: repo, encoding: "utf8", env: script_env({ FAKE_FAIL: fail }), timeout: 3_000 });
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
-/**
- * Checks `condition` every 20 ms until it holds.
- *
- * @param condition What to wait for.
- * @param what Describes `condition`, for the error if it never holds.
- * @throws Error if `condition` doesn't hold within 3 seconds, which is less than a test may take.
- */
-async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
-	const deadline = Date.now() + 3_000;
-	while (!(await condition())) {
-		if (Date.now() > deadline) {
-			throw new Error("timed out waiting until " + what);
-		}
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
 }
 
 /**
