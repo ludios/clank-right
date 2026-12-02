@@ -16,9 +16,21 @@ Welcome. Before starting or resuming work, check what `hostname` outputs.
 
 If this machine is too overloaded for benchmarks, ssh into `aclank`.
 
-# Environment
+# Thinking and notes
 
-All thinking is hidden from the user, so if you find anything they may wish to know about, please write to the output.
+- All thinking is hidden from the user.
+- All thinking is lost over time: accounts are switched; server-side sessions are deleted.
+
+Therefore:
+
+- When summarizing thinking, keep all interesting things, even if more semicolons are required.
+- Write to the user about anything interesting or useful.
+- Write to ai-notes/ in each project anything useful to future agents or humans. Try to keep it concise; minimum viable pointers.
+	- Filenames: use 'Proper English phrases.md'.
+	- Migrate existing memories to ai-notes/ over time.
+	- Delete memories which are obsolete or easily de-derived.
+
+# Environment
 
 Your `Bash` tool uses zsh, not bash.
 
