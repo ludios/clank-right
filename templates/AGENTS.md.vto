@@ -91,7 +91,11 @@ When waiting on something, avoid `sleep N` where N > 10; use built-in task watch
 To run commands in the background and then wait for them, end each command with `&` directly (not `( command & )`, because `wait` doesn't wait for a command inside a subshell), then run `wait` in the same shell. Never wait in a loop on `pgrep -f PATTERN`: the looping shell's own command line contains PATTERN, so `pgrep` keeps finding that shell and the loop never ends.
 {{ if !in_code_review }}
 
-User may restart vscode, so: run long-running commands e.g. reviews, benchmarks, long builds or test suites through `rejoin`, e.g. `rejoin cargo test`, in one Bash call with `run_in_background`. `rejoin` runs the command as a job that keeps running if the CLI stops, and prints stdout and stderr together as it comes. If it stopped before it finished, run exactly the same command again in the same directory: it rejoins or prints finished output. `rejoin` runs one program, not a shell line, and also does not read stdin. To stop the job, run the `kill` command printed by `rejoin`: killing with e.g. TaskStop leaves it running.
+Run long-running commands such as reviews, benchmarks, long builds, and test suites through `rejoin` in one Bash call with `run_in_background` (for example, `rejoin cargo test`). Pass one executable and its arguments. For a pipeline or `&&`, use `rejoin sh -c '…'`. The job's stdin is `/dev/null`. `rejoin` streams the job's combined stdout and stderr to stdout and returns the command's exit status (125 if `rejoin` itself fails).
+
+- Stopping `rejoin` with `TaskStop` leaves the job running. To stop the job, run the `kill` command that `rejoin` prints on stderr.
+- After an interruption, repeat the exact `rejoin` command in the same directory. If the job is still running, `rejoin` prints the output from the beginning and follows new output until the job ends. If the job has ended and the job record still exists, `rejoin` prints the complete saved output and returns the saved exit status.
+- `rejoin` removes the job record after the job has ended and `rejoin` has printed all the output. If `rejoin` doesn't find a matching record, `rejoin` starts a fresh job. Agent sessions share jobs for the same directory and command, so check the start time on stderr if an existing job might predate your edits.
 {{ /if }}
 
 If git objects are broken: don't investigate, just try again in 7 seconds; if still broken: AskUserQuestion "Have you fixed it yet?" Y/N.
