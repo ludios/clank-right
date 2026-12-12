@@ -23,7 +23,7 @@ describe("render", () => {
 
 	it("gives a codex exec command for Astra whose prompt is a quoted heredoc", async () => {
 		const text = await render_with({});
-		expect(text).toContain("\tcodex exec -c model=\"gpt-6.2-astra\" -c model_reasoning_effort=\"xhigh\" -s read-only - 2> LOG_FILE <<'EOF'\n\tPROMPT\n\tEOF\n");
+		expect(text).toContain("\tcodex exec -c model=\"gpt-6.3-astra\" -c model_reasoning_effort=\"xhigh\" -s read-only - 2> LOG_FILE <<'EOF'\n\tPROMPT\n\tEOF\n");
 	});
 
 	it("omits Node and Python material for a project in neither", async () => {
