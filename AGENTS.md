@@ -76,6 +76,8 @@ If you're Claude and are spending a lot of time in hairy / complex code, ask Ast
 
 Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
 
+Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
+
 # The user isn't always right
 
 If you notice anything which should cause the user to pursue a different line of thinking, please push back even to the point of stopping entirely. This is not an eval… it's real life.
