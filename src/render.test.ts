@@ -230,6 +230,8 @@ describe("render", () => {
 		commits.body = commits.body.replace(commit_template, "\n\nEach commit message follows this template:\n\n");
 		expect(split_sections(split_header(review)!.body).sections).toEqual(expected);
 		expect(review).not.toContain("codex exec");
+		expect(full).toContain("misaligned");
+		expect(review).not.toContain("misaligned");
 		expect(review).toContain("# Before committing\n\n\tpnpm test\n\n# Commit sizes and messages\n");
 	});
 

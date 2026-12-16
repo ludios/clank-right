@@ -119,6 +119,8 @@ If you're Claude and are spending a lot of time in hairy / complex code, ask Ast
 	EOF
 
 Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
+
+Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
 {{ /if }}
 
 # The user isn't always right
