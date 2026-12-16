@@ -197,9 +197,10 @@ A reload of a VS Code window stops the window's Claude Code CLIs, and each CLI
 kills its background tasks, so the `rejoin` skill (see below) tells agents to
 run reviews and other long commands through `bin/rejoin`. `rejoin COMMAND`
 runs COMMAND as a job in a process session of its own, which that kill doesn't
-reach, and prints the job's output as it comes. Running the same command in the same directory
-again rejoins the job, or prints its output if it has ended, instead of
-starting the command anew; the comment at the top of the script says the rest.
+reach, and prints the job's output as it comes. Running the same command in
+the same directory again rejoins the job, or prints its output if it has
+ended, instead of starting the command anew; the comment at the top of the
+script says the rest.
 Jobs live in `~/.local/state/rejoin` (or `$XDG_STATE_HOME/rejoin`), and a job
 whose output no rejoin printed stays there until the same command runs again.
 `rejoin` needs `flock` and `setsid --fork` from util-linux, and `mv -T`,
@@ -210,7 +211,7 @@ The Claude Code skill in `skills/rejoin` tells agents when and how to use
 for the skill's description until an agent loads the skill. To install the
 skill, run this in this directory:
 
-	ln -s "$PWD/skills/rejoin" ~/.claude/skills/rejoin
+	mkdir -p ~/.claude/skills && ln -sfn "$PWD/skills/rejoin" ~/.claude/skills/rejoin
 
 ## Changing the template
 
