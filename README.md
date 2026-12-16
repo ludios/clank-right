@@ -45,12 +45,11 @@ Without `DIR`s, `check` and `update` go through every repository listed in
 
 `review-copy` prints the `AGENTS.md` committed at `DIR`'s `HEAD` as the
 template renders it for agents that review commits: without the instructions
-about keeping notes, migrating memories, asking Astra, saving tokens, outliving
-window reloads, committing alongside other sessions and getting commits
-reviewed. It exits with status 1
-if that `AGENTS.md` isn't what the template makes of it (for example, if the
-template has changed since the last `update`), since the copy could then have
-different rules than the committed file.
+about keeping notes, migrating memories, asking Astra, saving tokens,
+committing alongside other sessions and getting commits reviewed. It exits
+with status 1 if that `AGENTS.md` isn't what the template makes of it (for
+example, if the template has changed since the last `update`), since the copy
+could then have different rules than the committed file.
 
 ## What a managed AGENTS.md looks like
 
@@ -137,7 +136,7 @@ The files are committed, so their history tells you when to paste again.
 
 ## Reviewing commits
 
-The template tells agents to run `rejoin review-commits` after each commit,
+The template tells agents to run `review-commits` after each commit,
 so put `bin/` on the `PATH` of every machine that agents run on. The first
 `bash` on that `PATH` must be bash 5.3 or later (see the version check in the
 script).
@@ -195,10 +194,10 @@ options, so `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) must set
 ## Rejoining long commands
 
 A reload of a VS Code window stops the window's Claude Code CLIs, and each CLI
-kills its background tasks, so the template tells agents to run reviews and
-other long commands through `bin/rejoin`. `rejoin COMMAND` runs COMMAND as a
-job in a process session of its own, which that kill doesn't reach, and prints
-the job's output as it comes. Running the same command in the same directory
+kills its background tasks, so the `rejoin` skill (see below) tells agents to
+run reviews and other long commands through `bin/rejoin`. `rejoin COMMAND`
+runs COMMAND as a job in a process session of its own, which that kill doesn't
+reach, and prints the job's output as it comes. Running the same command in the same directory
 again rejoins the job, or prints its output if it has ended, instead of
 starting the command anew; the comment at the top of the script says the rest.
 Jobs live in `~/.local/state/rejoin` (or `$XDG_STATE_HOME/rejoin`), and a job
@@ -207,7 +206,9 @@ whose output no rejoin printed stays there until the same command runs again.
 `sha256sum` and `date -r` from GNU coreutils.
 
 The Claude Code skill in `skills/rejoin` tells agents when and how to use
-`rejoin`. To install it, run this in this directory:
+`rejoin`. The template doesn't mention `rejoin`, so that a context pays only
+for the skill's description until an agent loads the skill. To install the
+skill, run this in this directory:
 
 	ln -s "$PWD/skills/rejoin" ~/.claude/skills/rejoin
 
