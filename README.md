@@ -206,6 +206,11 @@ whose output no rejoin printed stays there until the same command runs again.
 `rejoin` needs `flock` and `setsid --fork` from util-linux, and `mv -T`,
 `sha256sum` and `date -r` from GNU coreutils.
 
+The Claude Code skill in `skills/rejoin` tells agents when and how to use
+`rejoin`. To install it, run this in this directory:
+
+	ln -s "$PWD/skills/rejoin" ~/.claude/skills/rejoin
+
 ## Changing the template
 
 Edit the templates in `templates/`, run `clank-right chatbots`, and commit the
