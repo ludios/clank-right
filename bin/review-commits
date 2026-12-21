@@ -39,7 +39,7 @@ set -euo pipefail
 # (MODEL+FOCUS for a codex reviewer), because Windows allows no `:` in file
 # names, and Syncthing may sync ~/.ai-code-reviews to Windows.
 codex_reviewers=(gpt-6.3-astra:general gpt-6.2-sol:general gpt-6.2-sol:approach gpt-6.2-sol:text)
-claude_reviewers=(claude-mythos-5-2 claude-opus-5-5)
+claude_reviewers=(claude-mythos-5-2 claude-opus-5-6)
 # The reviewers above that review only if an --extra names them, each with its
 # word above. Astra is here because, in November 2026, the reviews of an
 # earlier Astra, gpt-6-astra, were taking about 65% of our Codex usage.
