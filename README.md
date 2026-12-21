@@ -175,6 +175,9 @@ reviewer runs with `--effort xhigh`, but `review-commits` also passes claude a
 setting that caps the reasoning effort of `claude_fallback_model` (and of no
 other model) at `claude_fallback_effort`. claude has that setting since
 version 2.1.267; an older claude has the fallback model review at xhigh.
+The reviewer `claude-opus-5-6` needs claude 2.1.354 or later: claude 2.1.348
+doesn't recognize that model, so it limits each of the model's responses to
+32,000 output tokens instead of 128,000, and prints a warning into the review.
 
 `review-commits` runs each reviewer in a bwrap sandbox that hides the home
 directory (other reviews, and the transcripts of claude and codex), the
