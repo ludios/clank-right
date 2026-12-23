@@ -30,8 +30,8 @@
 set -euo pipefail
 
 # Each codex reviewer is MODEL:FOCUS. It runs `codex exec` with a prompt that
-# names what to review, followed by review-prompts/codex-FOCUS.md and then
-# review-prompts/codex-common.md. Reviewers with different focuses find
+# names what to review, followed by review-prompts/FOCUS.md and then
+# review-prompts/common.md. Reviewers with different focuses find
 # different problems; `codex review` is not used, because its built-in rubric
 # says: "If there is no finding that a person would definitely love to see and
 # fix, prefer outputting no findings." A model may review with several focuses.
@@ -369,8 +369,8 @@ main() {
 		fi
 	done
 	for focus in "${codex_reviewers[@]#*:}" common; do
-		if [[ ! -r $prompts/codex-$focus.md ]]; then
-			die "no prompt $prompts/codex-$focus.md"
+		if [[ ! -r $prompts/$focus.md ]]; then
+			die "no prompt $prompts/$focus.md"
 		fi
 	done
 	# Each reviewer's word, each optional reviewer's word, and each word that
@@ -442,9 +442,9 @@ main() {
 		{
 			echo "You are reviewing code changes made by another engineer: $codex_target in this repository. Use git to see the changes and their commit messages."
 			echo
-			cat "$prompts/codex-$focus.md"
+			cat "$prompts/$focus.md"
 			echo
-			cat "$prompts/codex-common.md"
+			cat "$prompts/common.md"
 		} > "$tmp/$dir.prompt"
 		setsid "${sandbox[@]}" "${codex_options[@]}" codex exec -c "model=$model" -c model_reasoning_effort=xhigh - < "$tmp/$dir.prompt" \
 			> "$reviews/$dir/$name" 2> "$reviews/$dir/$name.log" &

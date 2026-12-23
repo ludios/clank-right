@@ -281,8 +281,8 @@ describe("review-commits", () => {
 			}
 			const prompt = call.slice(call.indexOf("stdin text:\n") + "stdin text:\n".length);
 			expect(prompt).toMatch(new RegExp("^You are reviewing code changes made by another engineer: commit " + commit + " \\(HEAD\\) in this repository\\."));
-			expect(prompt).toContain(await readFile(join(PROMPTS, "codex-" + focus + ".md"), "utf8"));
-			expect(prompt.endsWith(await readFile(join(PROMPTS, "codex-common.md"), "utf8"))).toBe(true);
+			expect(prompt).toContain(await readFile(join(PROMPTS, focus + ".md"), "utf8"));
+			expect(prompt.endsWith(await readFile(join(PROMPTS, "common.md"), "utf8"))).toBe(true);
 			expect(await readFile(review_path(reviewer, commit), "utf8")).toBe("review by " + reviewer + "\n");
 			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toBe("transcript of " + reviewer + "\n");
 		}
@@ -487,19 +487,19 @@ describe("review-commits", () => {
 		["a codex reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x"), "a codex reviewer must be MODEL:FOCUS, not gpt-x\n"],
 		["a reviewer is listed twice", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CLAUDE_REVIEWERS[0] + " "), "reviewers " + CLAUDE_REVIEWERS[0] + " and " + CLAUDE_REVIEWERS[0] + " would both save their reviews in ~/.ai-code-reviews/" + CLAUDE_REVIEWERS[0] + "\n"],
 		["two reviewers' words differ only in `:` and `+`", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CODEX_WORDS[0]!.replace(":", "+") + " "), "reviewers " + CODEX_WORDS[0] + " and " + CODEX_WORDS[0]!.replace(":", "+") + " would both save their reviews in ~/.ai-code-reviews/" + CODEX_WORDS[0]!.replace(":", "+") + "\n"],
-		["a focus has no prompt", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x:nonexistent"), "no prompt $ROOT/clank-right/bin/../review-prompts/codex-nonexistent.md\n"],
-		["codex-common.md is missing", (script: string) => script, "no prompt $ROOT/clank-right/bin/../review-prompts/codex-common.md\n"],
+		["a focus has no prompt", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x:nonexistent"), "no prompt $ROOT/clank-right/bin/../review-prompts/nonexistent.md\n"],
+		["common.md is missing", (script: string) => script, "no prompt $ROOT/clank-right/bin/../review-prompts/common.md\n"],
 		["optional_reviewers has a word that no reviewer has", (script: string) => script.replace(/^optional_reviewers=\(/m, "optional_reviewers=(gpt-x:general "), "optional_reviewers has gpt-x:general, which is not a word of codex_reviewers or claude_reviewers\n"],
 		["claude_fallback_effort isn't a level", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=highest"), "claude_fallback_effort must be low, medium or high, not highest\n"],
 		["claude_fallback_effort is a level that would cap nothing", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=max"), "claude_fallback_effort must be low, medium or high, not max\n"],
 		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "every reviewer is optional and no --extra names one, so nothing would review HEAD\n"],
 	])("refuses to run with status 2, starting no reviewer, when %s", async (description, edit, message) => {
-		// A copy of the script, edited, that finds review-prompts/ next to its bin/: the real one, or a copy without codex-common.md
+		// A copy of the script, edited, that finds review-prompts/ next to its bin/: the real one, or a copy without common.md
 		const bin = join(root, "clank-right", "bin");
 		await mkdir(bin, { recursive: true });
-		if (description === "codex-common.md is missing") {
+		if (description === "common.md is missing") {
 			await cp(PROMPTS, join(root, "clank-right", "review-prompts"), { recursive: true });
-			await rm(join(root, "clank-right", "review-prompts", "codex-common.md"));
+			await rm(join(root, "clank-right", "review-prompts", "common.md"));
 		} else {
 			await symlink(PROMPTS, join(root, "clank-right", "review-prompts"));
 		}
