@@ -221,9 +221,9 @@ codex_home_options() {
 
 # Succeeds if a Claude reviewer may see the file $1, which claude's settings
 # name: the file is in the home directory, but not in ~/.ai-code-reviews, in
-# codex's directory, or where claude keeps its sessions.
+# the directory of codex or agy, or where claude keeps its sessions.
 may_show_file() {
-	[[ $1 == "$HOME"/?* && $1 != "$HOME/.ai-code-reviews"/* && $1 != "$codex_home"/* && $1 != "$claude_dir/projects"/* ]]
+	[[ $1 == "$HOME"/?* && $1 != "$HOME/.ai-code-reviews"/* && $1 != "$codex_home"/* && $1 != "$agy_dir"/* && $1 != "$claude_dir/projects"/* ]]
 }
 
 # Sets the array `claude_options` (which main declares) to more bwrap options

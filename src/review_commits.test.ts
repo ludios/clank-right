@@ -626,7 +626,7 @@ describe("review-commits", () => {
 		await writeFile(join(home_bin, "codex"), PROBE_CODEX);
 		await writeFile(join(home_bin, "claude"), PROBE_CLAUDE);
 		await writeFile(join(home_bin, "agy"), PROBE_AGY);
-		const settings = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "bash \"$HOME/hooks/firewall\" --strict" }, { type: "command", command: "~/top-hook" }] }] } };
+		const settings = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "bash \"$HOME/hooks/firewall\" --strict" }, { type: "command", command: "~/top-hook" }] }] }, permissions: { deny: ["~/.codex/auth.json", "~/.gemini/config/config.json"] } };
 		for (const [file, text] of [
 			[".ai-code-reviews/m/old", "old review"], [".codex/sessions/s.jsonl", "transcript"], [".codex/auth.json", "token"], [".codex/config.toml", "x = 1"],
 			[".claude/projects/p/s.jsonl", "transcript"], [".claude/sessions/1.json", "session"], [".claude/history.jsonl", "prompts"], [".claude/.credentials.json", "claude token"],
