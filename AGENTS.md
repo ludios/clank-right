@@ -232,7 +232,7 @@ Automatically commit your changes with this commit template:
 
 # Code review after each commit
 
-After each commit made, get it reviewed by several other agents, by running this in the repository's top directory, in one Bash call with `run_in_background` (the reviews can take many minutes):
+After each commit made, get it reviewed by other agents, by running this in the repository's top directory, in one Bash call with `run_in_background` (the reviews can take many minutes):
 
 	review-commits <sha>
 
