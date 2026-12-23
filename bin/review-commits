@@ -48,7 +48,7 @@ claude_reviewers=(claude-mythos-5-2 claude-opus-5-6)
 # Each agy reviewer is MODEL:FOCUS too, and gets the same prompt as a codex
 # reviewer with that FOCUS, followed by agy_note. agy (Google's Antigravity CLI)
 # has a model ID for each reasoning effort of a model; `agy models` lists them.
-agy_reviewers=(gemini-4-neon-xhigh:general)
+agy_reviewers=(gemini-4-neon-high:general)
 # The reviewers above that review only if an --extra names them, each with its
 # word above. Astra is here because, in November 2026, the reviews of an
 # earlier Astra, gpt-6-astra, were taking about 65% of our Codex usage.
