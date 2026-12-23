@@ -83,8 +83,9 @@ const CLAUDE_FALLBACK_EFFORT = value_in(SCRIPT_TEXT, "claude_fallback_effort");
  * that it waits for at the end. Writes how it was run (with the options of the
  * fake bwrap that started it, if any), what `git status` says, and the third
  * line of AGENTS.md, followed by what it read from stdin, to $CALLS/WORD, all at
- * once, and prints a transcript line to stderr and a review to stdout, as `agy`
- * in the JSON of its --output-format json, with $FAKE_AGY_FIELDS in it. If
+ * once, and prints a transcript line to stderr and a review to stdout. `agy`
+ * prints the review in the JSON of its --output-format json, or if
+ * $FAKE_AGY_STDOUT is set (even to nothing), prints that instead. If
  * $FAKE_HOLDS is set and the file $FAKE_HOLDS/WORD exists, it then waits until
  * that file is gone. It exits with status 1 if its WORD is $FAKE_FAIL.
  */
@@ -112,7 +113,8 @@ fi
 mv "$CALLS/.$reviewer" "$CALLS/$reviewer"
 echo "transcript of $reviewer" >&2
 if [[ \${0##*/} == agy ]]; then
-	echo '{"status": "SUCCESS", "response": "review by '"$reviewer"'"'"$FAKE_AGY_FIELDS"'}'
+	envelope='{"status": "SUCCESS", "response": "review by '$reviewer'"}'
+	echo "\${FAKE_AGY_STDOUT-$envelope}"
 else
 	echo "review by $reviewer"
 fi
@@ -234,7 +236,7 @@ afterEach(async () => {
 });
 
 /**
- * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL (a reviewer's word), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_FIELDS (JSON object members, after a comma).
+ * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL (a reviewer's word), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_STDOUT (what each fake `agy` prints, instead of a review).
  * @returns The environment for review-commits, with the fake reviewers on PATH.
  */
 function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -248,12 +250,12 @@ function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
 /**
  * @param args The arguments for review-commits.
  * @param fail The word of the reviewer whose fake reviewer exits with status 1, or "" for none.
- * @param agy_fields More members for the JSON object that each fake `agy` prints, after a comma, or "" for none.
+ * @param fake More environment variables for the fake reviewers, as script_env takes them.
  * @returns The exit status and output of review-commits, run in `repo`.
  */
-function review_commits(args: string[], fail = "", agy_fields = ""): { status: number | null; stdout: string; stderr: string } {
+function review_commits(args: string[], fail = "", fake: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
 	// A test can't time out while spawnSync blocks, so spawnSync has a timeout of its own
-	const result = spawnSync(SCRIPT, args, { cwd: repo, encoding: "utf8", env: script_env({ FAKE_FAIL: fail, FAKE_AGY_FIELDS: agy_fields }), timeout: 3_000 });
+	const result = spawnSync(SCRIPT, args, { cwd: repo, encoding: "utf8", env: script_env({ FAKE_FAIL: fail, ...fake }), timeout: 3_000 });
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -339,16 +341,16 @@ describe("review-commits", () => {
 			expect(call).toContain("arg --model\narg " + model + "\n");
 			expect(call).toContain("arg --output-format\narg json\n");
 			const settings = JSON.parse(/^arg --settings\narg (.*)$/m.exec(call)![1]!);
-			expect(settings).toMatchObject({ toolPermission: "proceed-in-sandbox", enableTerminalSandbox: true });
+			expect(settings).toMatchObject({ agentMode: "", toolPermission: "proceed-in-sandbox", enableTerminalSandbox: true });
 			// In the sandbox that agy runs commands in, git needs the objects that the clone borrows
 			expect(settings.permissions.allow).toEqual(expect.arrayContaining(["read_file(" + home + ")", "read_file(" + repo + "/.git/objects)"]));
-			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--ro-bind-try\nsandbox " + home + "/.gemini/antigravity-cli/antigravity-oauth-token-unified"]) {
+			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--setenv\nsandbox AGY_CLI_FORCE_FILE_TOKEN_STORAGE\nsandbox 1", "--ro-bind-try\nsandbox " + home + "/.gemini/antigravity-cli/antigravity-oauth-token-unified"]) {
 				expect(call).toContain("sandbox " + option + "\n");
 			}
 			const prompt = call.slice(call.indexOf("stdin text:\n") + "stdin text:\n".length);
 			expect(prompt).toMatch(new RegExp("^You are reviewing code changes made by another engineer: commit " + commit + " \\(HEAD\\) in this repository\\."));
 			expect(prompt).toContain(await readFile(join(PROMPTS, focus + ".md"), "utf8"));
-			expect(prompt).toContain(await readFile(join(PROMPTS, "common.md"), "utf8") + "\nYour shell commands run in a sandbox without network access, in which `hostname` prints `sandbox` instead of `" + hostname() + "`");
+			expect(prompt).toContain(await readFile(join(PROMPTS, "common.md"), "utf8") + "\nYour shell commands run in a sandbox that can't access the network. Its `hostname` is `sandbox`, but this machine is `" + hostname() + "`: where AGENTS.md says to check what `hostname` outputs, go by that name.");
 			expect(await readFile(review_path(reviewer, commit), "utf8")).toBe("review by " + reviewer + "\n");
 			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toBe("transcript of " + reviewer + "\n");
 		}
@@ -468,18 +470,19 @@ describe("review-commits", () => {
 	});
 
 	it.each([
-		["denied a command", ', "denied_actions": [{"action": "command"}]'],
-		["did not succeed", ', "status": "ERROR"'],
-		["got no text from the model", ', "response": ""'],
-	])("counts an agy reviewer as failed when agy exits with status 0 but says that it %s", async (_, agy_fields) => {
+		["says that it denied a command", JSON.stringify({ status: "SUCCESS", response: "I will run", denied_actions: [{ action: "command" }] }), "agy ended the review early: {"],
+		["says that it didn't succeed", JSON.stringify({ status: "ERROR", response: "I will run" }), "agy ended the review early: {"],
+		["didn't get any text from the model", JSON.stringify({ status: "SUCCESS", response: "" }), "agy ended the review early: {"],
+		["doesn't print anything", "", ""],
+	])("counts an agy reviewer as failed when agy exits with status 0 but %s", async (_, stdout, message) => {
 		const commit = await git(repo, "rev-parse", "HEAD");
-		const result = review_commits(["HEAD"], "", agy_fields);
+		const result = review_commits([...EVERY_EXTRA, "HEAD"], "", { FAKE_AGY_STDOUT: stdout });
 		expect(result.status).toBe(1);
 		for (const reviewer of AGY_WORDS) {
 			expect(result.stdout).toMatch(new RegExp("=== " + reviewer + " \\(exit status [1-9]"));
-			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toContain("agy ended the review early: {");
+			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toContain(message);
 		}
-		for (const reviewer of REVIEWERS.filter((word) => !AGY_WORDS.includes(word) && !OPTIONAL_WORDS.includes(word))) {
+		for (const reviewer of REVIEWERS.filter((word) => !AGY_WORDS.includes(word))) {
 			expect(result.stdout).toContain("=== " + reviewer + " (exit status 0)");
 		}
 	});
@@ -564,7 +567,7 @@ describe("review-commits", () => {
 	it.each([
 		["bash is too old", (script: string) => script.replace("< 503 ))", "< 99999 ))"), "this is bash " + execFileSync("bash", ["-c", "echo $BASH_VERSION"], { encoding: "utf8" }).trim() + ", but"],
 		["a codex reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x"), "a codex or agy reviewer must be MODEL:FOCUS, not gpt-x\n"],
-		["an agy reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^agy_reviewers=\(\S+\)/m, "agy_reviewers=(gemini-x)"), "a codex or agy reviewer must be MODEL:FOCUS, not gemini-x\n"],
+		["an agy reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^agy_reviewers=\([^\s)]+/m, "agy_reviewers=(gemini-x"), "a codex or agy reviewer must be MODEL:FOCUS, not gemini-x\n"],
 		["a reviewer is listed twice", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CLAUDE_REVIEWERS[0] + " "), "reviewers " + CLAUDE_REVIEWERS[0] + " and " + CLAUDE_REVIEWERS[0] + " would both save their reviews in ~/.ai-code-reviews/" + CLAUDE_REVIEWERS[0] + "\n"],
 		["two reviewers' words differ only in `:` and `+`", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CODEX_WORDS[0]!.replace(":", "+") + " "), "reviewers " + CODEX_WORDS[0] + " and " + CODEX_WORDS[0]!.replace(":", "+") + " would both save their reviews in ~/.ai-code-reviews/" + CODEX_WORDS[0]!.replace(":", "+") + "\n"],
 		["a focus has no prompt", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x:nonexistent"), "no prompt $ROOT/clank-right/bin/../review-prompts/nonexistent.md\n"],

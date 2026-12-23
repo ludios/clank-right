@@ -188,12 +188,13 @@ doesn't recognize that model, so it limits each of the model's responses to
 Each agy reviewer is `MODEL:FOCUS` too, and gets the same prompt as a codex
 reviewer, followed by a note on the sandbox that agy runs commands in. `agy` is
 the CLI of Google's Antigravity; `agy models` lists the models, one for each
-reasoning effort. Before the first review, run `agy` once to log in, from an SSH
-session: elsewhere, agy keeps its login in the desktop's keyring, and
-`review-commits` shows agy only the login that it keeps in a file. That sandbox
+reasoning effort. `agy` must be on the `PATH`, and logged in with a login that it
+keeps in a file: run `agy` once in an SSH session, or with
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` set, since it otherwise keeps its login in
+the desktop's keyring, which `review-commits` doesn't use. That sandbox
 of agy's is inside the one described below. `review-commits` uses it because the
 policy of a Google Workspace may allow agy to run commands without approval only
-there, whatever agy's options say. In it, commands have no network access. If
+there, whatever agy's options say. In it, commands can't access the network. If
 the model asks to run a command outside it, agy ends the review early with exit
 status 0, and `review-commits` counts that review as failed.
 
