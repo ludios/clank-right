@@ -2,7 +2,8 @@
 // no longer match the template; `clank-right update` regenerates and commits
 // the ones that don't; `clank-right chatbots` rewrites the chatbots'
 // instructions in this checkout; `clank-right review-copy` prints the
-// AGENTS.md that a reviewer of commits gets.
+// AGENTS.md that a reviewer of commits gets; `clank-right providers` prints
+// which companies' reviewers a repository allows.
 
 import { Console } from "node:console";
 import { readFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ import { OptionsError } from "./config.ts";
 import { GitError, git } from "./git.ts";
 import { config_home, tilde, untilde } from "./paths.ts";
 import { run_process } from "./process.ts";
-import { AGENTS_MD, ProjectError, commit_existing, inspect, review_copy, update, type Status, type Updated } from "./project.ts";
+import { AGENTS_MD, ProjectError, commit_existing, inspect, providers_of, review_copy, update, type Status, type Updated } from "./project.ts";
 import { TOOL_DIR } from "./render.ts";
 
 const PROJECTS_FILE = join(config_home(), "clank-right", "projects.txt");
@@ -23,6 +24,7 @@ const USAGE = `clank-right check [--diff] [DIR...]
 clank-right update [--commit-existing-changes MESSAGE] [DIR...]
 clank-right chatbots
 clank-right review-copy DIR
+clank-right providers DIR
 
 check        Report which repositories' ${AGENTS_MD} differ from what the template
              generates, or are not committed; --diff shows how. Exits 1 if any.
@@ -36,14 +38,16 @@ review-copy  Print the ${AGENTS_MD} committed at DIR's HEAD as the template rend
              it for agents that review commits, which leaves out some
              instructions for making changes, as its header says. Exits 1 if
              that ${AGENTS_MD} is missing, or isn't what the template makes of it.
+providers    Print the \`providers\` option of DIR's ${AGENTS_MD}, one per line, for
+             review-commits. Exits 1 if that ${AGENTS_MD} doesn't have a valid header.
 
 For check and update, DIR defaults to every repository listed in
 ${tilde(PROJECTS_FILE)}.
 --verbose logs each git invocation, to stderr.`;
 
 interface Cli {
-	command: "check" | "update" | "chatbots" | "review-copy";
-	/** For check, update and review-copy: the repositories named on the command line. */
+	command: "check" | "update" | "chatbots" | "review-copy" | "providers";
+	/** For every command but chatbots: the repositories named on the command line. */
 	dirs: string[];
 	diff: boolean;
 	/** For update: the message to commit each AGENTS.md's existing changes with, first; undefined refuses such files. */
@@ -83,14 +87,14 @@ function parse_cli(argv: string[]): Cli {
 	if (values.help || command === undefined) {
 		throw new UsageError(USAGE);
 	}
-	if (command !== "check" && command !== "update" && command !== "chatbots" && command !== "review-copy") {
+	if (command !== "check" && command !== "update" && command !== "chatbots" && command !== "review-copy" && command !== "providers") {
 		throw new UsageError(`unknown command ${JSON.stringify(command)}\n\n${USAGE}`);
 	}
 	if (command === "chatbots" && dirs.length > 0) {
 		throw new UsageError(`chatbots takes no DIR\n\n${USAGE}`);
 	}
-	if (command === "review-copy" && dirs.length !== 1) {
-		throw new UsageError(`review-copy takes one DIR\n\n${USAGE}`);
+	if ((command === "review-copy" || command === "providers") && dirs.length !== 1) {
+		throw new UsageError(`${command} takes one DIR\n\n${USAGE}`);
 	}
 	if (values.diff && command !== "check") {
 		throw new UsageError(`--diff only applies to check\n\n${USAGE}`);
@@ -237,12 +241,13 @@ async function write_chatbots(): Promise<void> {
 
 /**
  * @param dir A checkout of a repository, as written on the command line.
- * @returns The process's exit status: 0 once the copy is printed, 1 when review_copy refuses to make it.
+ * @param text_for Makes the text to print from the path of that checkout.
+ * @returns The process's exit status: 0 once the text is printed, 1 when AGENTS.md is such that text_for refuses to make it.
  */
-async function print_review_copy(dir: string): Promise<number> {
+async function print_for(dir: string, text_for: (repo: string) => Promise<string>): Promise<number> {
 	const repo = untilde(dir);
 	try {
-		process.stdout.write(await review_copy(repo));
+		process.stdout.write(await text_for(repo));
 		return 0;
 	} catch (error) {
 		if (error instanceof ProjectError || error instanceof OptionsError) {
@@ -270,7 +275,10 @@ async function main(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (cli.command === "review-copy") {
-			return await print_review_copy(cli.dirs[0]!);
+			return await print_for(cli.dirs[0]!, review_copy);
+		}
+		if (cli.command === "providers") {
+			return await print_for(cli.dirs[0]!, async (repo) => (await providers_of(repo)).join("\n") + "\n");
 		}
 		const dirs = await project_dirs(cli.dirs);
 		return cli.command === "check"

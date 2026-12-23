@@ -4,6 +4,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { A } from "ayy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PROVIDERS } from "./config.ts";
 import { git } from "./git.ts";
 import { AGENTS_MD, regenerate } from "./project.ts";
 import { until } from "./until.ts";
@@ -411,15 +412,27 @@ describe("review-commits", () => {
 	});
 
 	it.each([
-		["openai", CODEX_WORDS],
-		["anthropic", CLAUDE_REVIEWERS],
-		["google", AGY_WORDS],
-		["google,anthropic", [...CLAUDE_REVIEWERS, ...AGY_WORDS]],
-	])("with --providers %s, runs only their reviewers, though every optional reviewer is named by an --extra", async (providers, reviewers) => {
-		const result = review_commits(["--providers", providers, ...EVERY_EXTRA, "HEAD"]);
+		[["openai"], CODEX_WORDS],
+		[["anthropic"], CLAUDE_REVIEWERS],
+		[["google"], AGY_WORDS],
+		[["google", "anthropic"], [...CLAUDE_REVIEWERS, ...AGY_WORDS]],
+		[PROVIDERS, REVIEWERS],
+	])("runs only the reviewers of the providers %j in the header of AGENTS.md, committed or not, though every optional reviewer is named by an --extra", async (providers, reviewers) => {
+		await writeFile(join(repo, AGENTS_MD), "<!-- clank-right\nproviders = " + JSON.stringify(providers) + "\n-->\n");
+		const result = review_commits([...EVERY_EXTRA, "HEAD"]);
 		expect(result.stderr).toBe("");
 		expect(result.status).toBe(0);
 		expect((await readdir(calls)).toSorted()).toEqual(reviewers.toSorted());
+	});
+
+	it("refuses to run with status 2, starting no reviewer, when it can't read the providers in the header of AGENTS.md", async () => {
+		await writeFile(join(repo, AGENTS_MD), "<!-- clank-right\nproviders = [\"agy\"]\n-->\n");
+		const result = review_commits(["HEAD"]);
+		expect(result.stderr).toContain("`providers` must be one of");
+		expect(result.stderr).toContain("review-commits: can't tell which providers may review this repository, so nothing reviews it\n");
+		expect(result.status).toBe(2);
+		expect(await readdir(calls)).toEqual([]);
+		expect(await readdir(tmp)).toEqual([]);
 	});
 
 	it.each([
@@ -575,7 +588,7 @@ describe("review-commits", () => {
 		["optional_reviewers has a word that no reviewer has", (script: string) => script.replace(/^optional_reviewers=\(/m, "optional_reviewers=(gpt-x:general "), "optional_reviewers has gpt-x:general, which is not a word of codex_reviewers, claude_reviewers or agy_reviewers\n"],
 		["claude_fallback_effort isn't a level", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=highest"), "claude_fallback_effort must be low, medium or high, not highest\n"],
 		["claude_fallback_effort is a level that would cap nothing", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=max"), "claude_fallback_effort must be low, medium or high, not max\n"],
-		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "nothing would review HEAD: every reviewer is either optional and not named by an --extra, or of a provider that --providers leaves out\n"],
+		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "nothing would review HEAD: every reviewer is either optional and not named by an --extra, or of a provider that isn't in `providers` in the header of AGENTS.md\n"],
 	])("refuses to run with status 2, starting no reviewer, when %s", async (description, edit, message) => {
 		// A copy of the script, edited, that finds review-prompts/ next to its bin/: the real one, or a copy without common.md
 		const bin = join(root, "clank-right", "bin");
@@ -713,17 +726,10 @@ describe("review-commits", () => {
 		[["--extra", CLAUDE_REVIEWERS[0]!]],
 		[["HEAD", "--extra", CLAUDE_REVIEWERS[0]!]],
 		[["--skip", CLAUDE_REVIEWERS[0]!, "HEAD"]],
-		[["--providers"]],
-		[["--providers", "google"]],
-		[["--providers", "", "HEAD"]],
-		[["--providers", "agy", "HEAD"]],
-		[["--providers", "google,", "HEAD"]],
-		[["--providers", "google openai", "HEAD"]],
-		[["--extra", CLAUDE_REVIEWERS[0]!, "--providers", "google", "HEAD"]],
 	])("refuses the arguments %j with status 2, starting no reviewer", async (args: string[]) => {
 		const result = review_commits(args);
 		expect(result.status).toBe(2);
-		expect(result.stderr).toContain("Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT, or review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST\n");
+		expect(result.stderr).toContain("Usage: review-commits [--extra REVIEWER]... COMMIT, or review-commits [--extra REVIEWER]... BASE..LAST\n");
 		expect(await readdir(calls)).toEqual([]);
 		expect(await readdir(tmp)).toEqual([]);
 	});

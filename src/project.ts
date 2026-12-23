@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { A } from "ayy";
 import { getLogger } from "@logtape/logtape";
-import { OptionsError, parse_options, split_header } from "./config.ts";
+import { OptionsError, parse_options, split_header, type ProjectOptions } from "./config.ts";
 import { GitError, commit_only, file_state, git, git_raw, head_commit, move_head, other_refs_containing_head, squash_head_into } from "./git.ts";
 import { is_template_heading, render, type RenderInput } from "./render.ts";
 import { split_sections, type Section } from "./sections.ts";
@@ -14,6 +14,8 @@ import { split_sections, type Section } from "./sections.ts";
 export const AGENTS_MD = "AGENTS.md";
 /** The subject of every commit `update` makes, up to the template's version in parentheses. */
 const UPDATE_SUBJECT = `${AGENTS_MD}: regenerate from clank-right template`;
+/** Why a file that split_header returns null for can't be used. */
+const NO_HEADER = "no `<!-- clank-right` header on line 1; see README.md";
 const log = getLogger(["clank-right"]);
 
 /** A repository's AGENTS.md can't be regenerated, committed or copied for a reviewer as things are; the human has to act. */
@@ -35,7 +37,7 @@ interface Regenerated {
 function parse(current: string): { input: RenderInput; sections: Section[] } {
 	const split = split_header(current);
 	if (split === null) {
-		throw new ProjectError("no `<!-- clank-right` header on line 1; see README.md");
+		throw new ProjectError(NO_HEADER);
 	}
 	const options = parse_options(split.options_text);
 	const { preamble, sections } = split_sections(split.body);
@@ -114,6 +116,19 @@ export async function inspect(dir: string): Promise<Status> {
 		}
 		throw error;
 	}
+}
+
+/**
+ * @param dir The repository's working directory.
+ * @returns The `providers` option in the header of its AGENTS.md, as that is in the working tree.
+ * @throws ProjectError when that isn't a managed file, OptionsError when its options aren't ones that the template takes.
+ */
+export async function providers_of(dir: string): Promise<ProjectOptions["providers"]> {
+	const split = split_header(await readFile(join(dir, AGENTS_MD), "utf8"));
+	if (split === null) {
+		throw new ProjectError(NO_HEADER);
+	}
+	return parse_options(split.options_text).providers;
 }
 
 /**

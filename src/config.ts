@@ -53,8 +53,8 @@ export interface ProjectOptions {
 	/** Installed tools worth mentioning for this project, e.g. "ffmpeg", listed among the standard ones. */
 	tools_extra: string[];
 	/**
-	 * The companies whose models AGENTS.md may tell agents to send the repository's code to; never empty. Only their
-	 * reviewers review its commits, and without "openai", AGENTS.md doesn't suggest asking Astra.
+	 * The companies whose reviewers may review the repository's commits; never empty. review-commits reads them through
+	 * `clank-right providers`. Without "openai", AGENTS.md doesn't suggest asking Astra either.
 	 */
 	providers: Provider[];
 	/**

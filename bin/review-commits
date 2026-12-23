@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT
-#    or: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST
+# Usage: review-commits [--extra REVIEWER]... COMMIT
+#    or: review-commits [--extra REVIEWER]... BASE..LAST
 #
 # Gets COMMIT, or the commits after BASE up to and including LAST, reviewed by
 # every reviewer below at xhigh reasoning (but claude_fallback_model at
@@ -9,15 +9,16 @@
 # reviewer of optional_reviewers below reviews only if an --extra names it,
 # with its word in codex_reviewers, claude_reviewers or agy_reviewers, e.g.
 # --extra gpt-6.3-astra:general. An --extra that names a reviewer that isn't
-# optional changes nothing. With --providers, only the reviewers of those
-# providers review, whatever --extra names: openai has codex_reviewers,
-# anthropic has claude_reviewers, and google has agy_reviewers. Saves each
-# review to ~/.ai-code-reviews/DIR/NAME, where DIR is the reviewer's word with each `:` made `+` (MODEL+FOCUS for a
-# codex or agy reviewer), and NAME is the full hash of COMMIT, or
-# FULL_BASE..FULL_LAST. Next to its review, a codex reviewer's transcript and an
-# agy reviewer's errors go to NAME.log, and a Claude reviewer's session files
-# and an agy reviewer's transcript go to the directory NAME.transcript/RUN,
-# where RUN is the name of the run's temporary directory.
+# optional changes nothing. If the current repository has an AGENTS.md that
+# clank-right manages, only the reviewers of the `providers` in its header
+# review, whatever --extra names: openai has codex_reviewers, anthropic has
+# claude_reviewers, and google has agy_reviewers. Saves each review to
+# ~/.ai-code-reviews/DIR/NAME, where DIR is the reviewer's word with each `:`
+# made `+` (MODEL+FOCUS for a codex or agy reviewer), and NAME is the full hash
+# of COMMIT, or FULL_BASE..FULL_LAST. Next to its review, a codex reviewer's
+# transcript and an agy reviewer's stderr go to NAME.log, and a Claude
+# reviewer's session files and an agy reviewer's transcript go to the directory
+# NAME.transcript/RUN, where RUN is the name of the run's temporary directory.
 # Prints each review as soon as its reviewer exits (one review at a time),
 # followed by a line that names the reviewers whose reviews aren't printed yet,
 # if any. Once every reviewer has exited, deletes the clone, and exits with
@@ -25,11 +26,11 @@
 # processes it started, deletes the clone, and exits with status 130 or 143.
 # Runs each reviewer in a bwrap sandbox (see make_sandbox). Exits with status 2
 # if bash is older than 5.3, if bwrap or jq is not on PATH, if a REVIEWER is
-# not a word of codex_reviewers, claude_reviewers or agy_reviewers, or if no
-# reviewer would review (for example, because every reviewer of the PROVIDERs is
-# optional, and no --extra names one), or if a PROVIDER is unknown.
-# Shows the reviewers the copy of AGENTS.md that is for agents that review
-# commits (see show_review_copy).
+# not a word of codex_reviewers, claude_reviewers or agy_reviewers, if it can't
+# read the `providers`, or if nothing would review (for example, because every
+# reviewer of the `providers` is optional, and no --extra names one). Shows the
+# reviewers the copy of AGENTS.md that is for agents that review commits (see
+# show_review_copy).
 
 set -euo pipefail
 
@@ -92,7 +93,7 @@ die() {
 # Prints $1 and the usage to stderr, then exits with status 2.
 die_usage() {
 	echo "review-commits: $1" >&2
-	echo "Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT, or review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST" >&2
+	echo "Usage: review-commits [--extra REVIEWER]... COMMIT, or review-commits [--extra REVIEWER]... BASE..LAST" >&2
 	exit 2
 }
 
@@ -379,19 +380,6 @@ main() {
 		die "this is bash $BASH_VERSION, but review-commits needs bash 5.3 or later, whose \`wait -n\` returns every reviewer that has exited"
 	fi
 
-	# The providers whose reviewers may review, as keys
-	local -A providers=([anthropic]=1 [openai]=1 [google]=1)
-	if (( $# > 0 )) && [[ $1 == --providers ]]; then
-		if [[ ! ${2-} =~ ^(anthropic|openai|google)(,(anthropic|openai|google))*$ ]]; then
-			die_usage "--providers needs one or more of anthropic, openai and google, separated by commas"
-		fi
-		local provider
-		providers=()
-		for provider in ${2//,/ }; do
-			providers[$provider]=1
-		done
-		shift 2
-	fi
 	# The reviewers that --extra names, in order. An empty REVIEWER is
 	# refused: it names no reviewer, and bash refuses an empty string as a key.
 	local -a extras=()
@@ -403,7 +391,7 @@ main() {
 		shift 2
 	done
 	if (( $# != 1 )); then
-		die_usage "expected one COMMIT or BASE..LAST after any --providers and then any --extra REVIEWER pairs (which go first), but got $# arguments after them"
+		die_usage "expected one COMMIT or BASE..LAST after any --extra REVIEWER pairs (which go first), but got $# arguments after them"
 	fi
 	local arg=$1
 	if [[ $arg == *...* ]]; then
@@ -482,15 +470,29 @@ main() {
 	if (( ${#unknown[@]} > 0 )); then
 		die "--extra got names that no reviewer has: ${unknown[*]}; the reviewers are: ${reviewers[*]}. If AGENTS.md gave this command, ask the user to fix reviewers_extra in its header, rather than running review-commits without the --extra options"
 	fi
+	# The providers whose reviewers may review, as keys. They come from AGENTS.md
+	# as it is in the working tree, not from the generated command, so that a
+	# provider that the user leaves out stays out from then on, even for an agent
+	# that read an older AGENTS.md
+	local -A providers=([anthropic]=1 [openai]=1 [google]=1)
+	local top allowed provider
+	top=$(git rev-parse --show-toplevel)
+	if [[ $(sed -n 1p "$top/AGENTS.md" 2> /dev/null) == "<!-- clank-right" ]]; then
+		if ! allowed=$("$bin/clank-right" providers "$top"); then
+			die "can't tell which providers may review this repository, so nothing reviews it"
+		fi
+		providers=()
+		for provider in $allowed; do
+			providers[$provider]=1
+		done
+	fi
 	drop_unasked codex_reviewers openai
 	drop_unasked claude_reviewers anthropic
 	drop_unasked agy_reviewers google
 	if (( ${#codex_reviewers[@]} + ${#claude_reviewers[@]} + ${#agy_reviewers[@]} == 0 )); then
-		die "nothing would review $arg: every reviewer is either optional and not named by an --extra, or of a provider that --providers leaves out"
+		die "nothing would review $arg: every reviewer is either optional and not named by an --extra, or of a provider that isn't in \`providers\` in the header of AGENTS.md"
 	fi
 
-	local top
-	top=$(git rev-parse --show-toplevel)
 	trap cleanup EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
