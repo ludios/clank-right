@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { A } from "ayy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ const PROMPTS = join(import.meta.dirname, "..", "review-prompts");
 /**
  * @param script The text of review-commits.
  * @param name The name of one of its arrays of reviewers.
- * @returns The words in that array, maybe none: models, or MODEL:FOCUS for codex reviewers.
+ * @returns The words in that array, maybe none: models, or MODEL:FOCUS for codex and agy reviewers.
  */
 function words_in(script: string, name: string): string[] {
 	const list = new RegExp("^" + name + "=\\(([^)]*)\\)$", "m").exec(script)?.[1];
@@ -38,20 +38,29 @@ function value_in(script: string, name: string): string {
 }
 
 const SCRIPT_TEXT = await readFile(SCRIPT, "utf8");
-/** The words of codex_reviewers, MODEL:FOCUS each, which is how --extra and optional_reviewers name a codex reviewer */
-const CODEX_WORDS = words_in(SCRIPT_TEXT, "codex_reviewers");
-/** Each codex reviewer's word, model, and the focus that picks its prompt, from CODEX_WORDS */
-const CODEX_TRIPLES = CODEX_WORDS.map((reviewer) => {
+
+/**
+ * @param reviewer The word of a codex or agy reviewer.
+ * @returns That word, its model, and the focus that picks its prompt.
+ */
+function triple(reviewer: string): readonly [string, string, string] {
 	const parts = reviewer.split(":");
-	A.eq(parts.length, 2, "a codex reviewer must be MODEL:FOCUS, not " + reviewer);
+	A.eq(parts.length, 2, "a codex or agy reviewer must be MODEL:FOCUS, not " + reviewer);
 	const [model, focus] = parts as [string, string];
 	A.gt(model.length, 0);
 	A.gt(focus.length, 0);
-	return [reviewer, model, focus] as const;
-});
+	return [reviewer, model, focus];
+}
+
+/** The words of codex_reviewers, MODEL:FOCUS each, which is how --extra and optional_reviewers name a codex reviewer */
+const CODEX_WORDS = words_in(SCRIPT_TEXT, "codex_reviewers");
+const CODEX_TRIPLES = CODEX_WORDS.map(triple);
 const CLAUDE_REVIEWERS = words_in(SCRIPT_TEXT, "claude_reviewers");
+/** The words of agy_reviewers, MODEL:FOCUS each */
+const AGY_WORDS = words_in(SCRIPT_TEXT, "agy_reviewers");
+const AGY_TRIPLES = AGY_WORDS.map(triple);
 /** Every reviewer's word; each --extra takes one of these, and each fake reviewer goes by one */
-const REVIEWERS = [...CODEX_WORDS, ...CLAUDE_REVIEWERS];
+const REVIEWERS = [...CODEX_WORDS, ...CLAUDE_REVIEWERS, ...AGY_WORDS];
 A.eq(new Set(REVIEWERS).size, REVIEWERS.length);
 /** The words of the reviewers that review only if an --extra names them; maybe none */
 const OPTIONAL_WORDS = words_in(SCRIPT_TEXT, "optional_reviewers");
@@ -67,19 +76,20 @@ const CLAUDE_FALLBACK_MODEL = value_in(SCRIPT_TEXT, "claude_fallback_model");
 const CLAUDE_FALLBACK_EFFORT = value_in(SCRIPT_TEXT, "claude_fallback_effort");
 
 /**
- * Stands in for both `codex` and `claude`. Takes its reviewer's WORD from the
- * name of the directory that its stdout (the review) is in, which is the WORD
- * with each `:` made `+`; it makes the first `+` a `:` again, which gives back
- * a codex reviewer's MODEL:FOCUS. If $FAKE_HANG is set, starts a `sleep`
+ * Stands in for `codex`, `claude` and `agy`. Takes its reviewer's WORD from the
+ * name of the directory that its stderr is in (with the review), which is the
+ * WORD with each `:` made `+`; it makes the first `+` a `:` again, which gives
+ * back a codex or agy reviewer's MODEL:FOCUS. If $FAKE_HANG is set, starts a `sleep`
  * that it waits for at the end. Writes how it was run (with the options of the
  * fake bwrap that started it, if any), what `git status` says, and the third
  * line of AGENTS.md, followed by what it read from stdin, to $CALLS/WORD, all at
- * once, and prints a transcript line to stderr and a review to stdout. If
+ * once, and prints a transcript line to stderr and a review to stdout, as `agy`
+ * in the JSON of its --output-format json, with $FAKE_AGY_FIELDS in it. If
  * $FAKE_HOLDS is set and the file $FAKE_HOLDS/WORD exists, it then waits until
  * that file is gone. It exits with status 1 if its WORD is $FAKE_FAIL.
  */
 const FAKE_REVIEWER = `#!/usr/bin/env bash
-reviewer=$(basename "$(dirname "$(readlink /proc/$$/fd/1)")")
+reviewer=$(basename "$(dirname "$(readlink /proc/$$/fd/2)")")
 reviewer=\${reviewer/+/:}
 status=$(git status --porcelain) || exit 1
 child=
@@ -101,7 +111,11 @@ fi
 } > "$CALLS/.$reviewer"
 mv "$CALLS/.$reviewer" "$CALLS/$reviewer"
 echo "transcript of $reviewer" >&2
-echo "review by $reviewer"
+if [[ \${0##*/} == agy ]]; then
+	echo '{"status": "SUCCESS", "response": "review by '"$reviewer"'"'"$FAKE_AGY_FIELDS"'}'
+else
+	echo "review by $reviewer"
+fi
 wait
 while [[ -n $FAKE_HOLDS && -e $FAKE_HOLDS/$reviewer ]]; do
 	sleep 0.02
@@ -155,6 +169,24 @@ mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/.refresh.lock"
 echo "own session" > "$HOME/.claude/projects/p/s.jsonl"
 `;
 
+/**
+ * Stands in for `agy` inside a real sandbox, and prints what it can see, in the
+ * JSON of `agy --output-format json`: the files in $HOME, agy's login, whether
+ * it can write that, and how many processes there are. Then it saves a
+ * transcript, as agy does.
+ */
+const PROBE_AGY = `#!/usr/bin/env bash
+agy_dir=$HOME/.gemini/antigravity-cli
+{
+	echo "home $(cd "$HOME" && find . -mindepth 1 | LC_ALL=C sort | tr '\\n' ' ')"
+	echo "login $(cat "$agy_dir/antigravity-oauth-token-unified")"
+	(echo changed > "$agy_dir/antigravity-oauth-token-unified") 2> /dev/null || echo "login is read-only"
+	echo "processes $(ls /proc | grep -c '^[0-9]')"
+} | jq -Rs '{status: "SUCCESS", response: .}'
+mkdir -p "$agy_dir/brain/id"
+echo "own transcript" > "$agy_dir/brain/id/transcript.jsonl"
+`;
+
 /** Whether a real bwrap is on PATH, and can make a sandbox here (it needs unprivileged user namespaces). */
 const REAL_BWRAP_WORKS = spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-pid", "true"]).status === 0;
 
@@ -168,7 +200,7 @@ let calls: string;
 let home: string;
 /** The TMPDIR of review-commits, where it makes its clone. */
 let tmp: string;
-/** Holds the fake `codex`, `claude` and `bwrap`, ahead of the real ones on PATH. */
+/** Holds the fake `codex`, `claude`, `agy` and `bwrap`, ahead of the real ones on PATH. */
 let fake_bin: string;
 
 beforeEach(async () => {
@@ -181,7 +213,7 @@ beforeEach(async () => {
 	for (const dir of [repo, calls, home, tmp, fake_bin]) {
 		await mkdir(dir);
 	}
-	for (const [name, text] of [["codex", FAKE_REVIEWER], ["claude", FAKE_REVIEWER], ["bwrap", FAKE_BWRAP]] as const) {
+	for (const [name, text] of [["codex", FAKE_REVIEWER], ["claude", FAKE_REVIEWER], ["agy", FAKE_REVIEWER], ["bwrap", FAKE_BWRAP]] as const) {
 		await writeFile(join(fake_bin, name), text);
 		await chmod(join(fake_bin, name), 0o755);
 	}
@@ -202,7 +234,7 @@ afterEach(async () => {
 });
 
 /**
- * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL (a reviewer's word), FAKE_HANG (set to anything), and FAKE_HOLDS (a directory).
+ * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL (a reviewer's word), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_FIELDS (JSON object members, after a comma).
  * @returns The environment for review-commits, with the fake reviewers on PATH.
  */
 function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -216,11 +248,12 @@ function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
 /**
  * @param args The arguments for review-commits.
  * @param fail The word of the reviewer whose fake reviewer exits with status 1, or "" for none.
+ * @param agy_fields More members for the JSON object that each fake `agy` prints, after a comma, or "" for none.
  * @returns The exit status and output of review-commits, run in `repo`.
  */
-function review_commits(args: string[], fail = ""): { status: number | null; stdout: string; stderr: string } {
+function review_commits(args: string[], fail = "", agy_fields = ""): { status: number | null; stdout: string; stderr: string } {
 	// A test can't time out while spawnSync blocks, so spawnSync has a timeout of its own
-	const result = spawnSync(SCRIPT, args, { cwd: repo, encoding: "utf8", env: script_env({ FAKE_FAIL: fail }), timeout: 3_000 });
+	const result = spawnSync(SCRIPT, args, { cwd: repo, encoding: "utf8", env: script_env({ FAKE_FAIL: fail, FAKE_AGY_FIELDS: agy_fields }), timeout: 3_000 });
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -240,7 +273,7 @@ function exists(pid: number): boolean {
 /**
  * @param reviewer A reviewer's word.
  * @param name The name of the review, a full hash or a range of them.
- * @returns The path of that review, in the reviewer's directory: MODEL+FOCUS for a codex reviewer, the model for a Claude reviewer.
+ * @returns The path of that review, in the reviewer's directory: MODEL+FOCUS for a codex or agy reviewer, the model for a Claude reviewer.
  */
 function review_path(reviewer: string, name: string): string {
 	return join(home, ".ai-code-reviews", reviewer.replace(":", "+"), name);
@@ -300,6 +333,24 @@ describe("review-commits", () => {
 			expect(call).toContain("arg --settings\narg " + JSON.stringify(settings) + "\n");
 			expect(call).toContain("arg --effort\narg xhigh\n");
 			expect(call).toContain("arg /code-review xhigh commit " + commit + "\n");
+		}
+		for (const [reviewer, model, focus] of AGY_TRIPLES) {
+			const call = await call_of(reviewer);
+			expect(call).toContain("arg --model\narg " + model + "\n");
+			expect(call).toContain("arg --output-format\narg json\n");
+			const settings = JSON.parse(/^arg --settings\narg (.*)$/m.exec(call)![1]!);
+			expect(settings).toMatchObject({ toolPermission: "proceed-in-sandbox", enableTerminalSandbox: true });
+			// In the sandbox that agy runs commands in, git needs the objects that the clone borrows
+			expect(settings.permissions.allow).toEqual(expect.arrayContaining(["read_file(" + home + ")", "read_file(" + repo + "/.git/objects)"]));
+			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--ro-bind-try\nsandbox " + home + "/.gemini/antigravity-cli/antigravity-oauth-token-unified"]) {
+				expect(call).toContain("sandbox " + option + "\n");
+			}
+			const prompt = call.slice(call.indexOf("stdin text:\n") + "stdin text:\n".length);
+			expect(prompt).toMatch(new RegExp("^You are reviewing code changes made by another engineer: commit " + commit + " \\(HEAD\\) in this repository\\."));
+			expect(prompt).toContain(await readFile(join(PROMPTS, focus + ".md"), "utf8"));
+			expect(prompt).toContain(await readFile(join(PROMPTS, "common.md"), "utf8") + "\nYour shell commands run in a sandbox without network access, in which `hostname` prints `sandbox` instead of `" + hostname() + "`");
+			expect(await readFile(review_path(reviewer, commit), "utf8")).toBe("review by " + reviewer + "\n");
+			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toBe("transcript of " + reviewer + "\n");
 		}
 		expect(await readdir(tmp)).toEqual([]);
 	});
@@ -380,7 +431,7 @@ describe("review-commits", () => {
 			expect(await call_of(reviewer)).toContain("head " + last + "\n");
 			expect(await readFile(review_path(reviewer, name), "utf8")).toContain("review by " + reviewer + "\n");
 		}
-		for (const reviewer of CODEX_WORDS) {
+		for (const reviewer of [...CODEX_WORDS, ...AGY_WORDS]) {
 			expect(await call_of(reviewer)).toContain("stdin text:\nYou are reviewing code changes made by another engineer: the commits after " + base + " up to and including " + last + " (HEAD) in this repository.");
 		}
 		for (const model of CLAUDE_REVIEWERS) {
@@ -388,21 +439,37 @@ describe("review-commits", () => {
 		}
 	});
 
-	it("prints every review and the end of a failed codex transcript, then exits with status 1", async () => {
+	it.each([CODEX_WORDS[0]!, AGY_WORDS[0]!])("prints every review and the end of the log of %s, which failed, then exits with status 1", async (failing) => {
 		const commit = await git(repo, "rev-parse", "HEAD");
-		const failing = CODEX_WORDS[0]!;
 		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing);
 		expect(result.status).toBe(1);
 		expect(result.stdout).toContain(
 			"=== " + failing + " (exit status 1): " + review_path(failing, commit) + "\n" +
 			"review by " + failing + "\n" +
-			"--- the end of its transcript, " + review_path(failing, commit) + ".log:\n" +
+			"--- the end of its log, " + review_path(failing, commit) + ".log:\n" +
 			"transcript of " + failing + "\n",
 		);
 		for (const reviewer of REVIEWERS) {
 			expect(result.stdout).toContain("review by " + reviewer + "\n");
 		}
 		expect(await readdir(tmp)).toEqual([]);
+	});
+
+	it.each([
+		["denied a command", ', "denied_actions": [{"action": "command"}]'],
+		["did not succeed", ', "status": "ERROR"'],
+		["got no text from the model", ', "response": ""'],
+	])("counts an agy reviewer as failed when agy exits with status 0 but says that it %s", async (_, agy_fields) => {
+		const commit = await git(repo, "rev-parse", "HEAD");
+		const result = review_commits(["HEAD"], "", agy_fields);
+		expect(result.status).toBe(1);
+		for (const reviewer of AGY_WORDS) {
+			expect(result.stdout).toMatch(new RegExp("=== " + reviewer + " \\(exit status [1-9]"));
+			expect(await readFile(review_path(reviewer, commit) + ".log", "utf8")).toContain("agy ended the review early: {");
+		}
+		for (const reviewer of REVIEWERS.filter((word) => !AGY_WORDS.includes(word) && !OPTIONAL_WORDS.includes(word))) {
+			expect(result.stdout).toContain("=== " + reviewer + " (exit status 0)");
+		}
 	});
 
 	it("prints each review as soon as its reviewer exits, then names the reviewers whose reviews aren't printed yet", async () => {
@@ -484,12 +551,13 @@ describe("review-commits", () => {
 
 	it.each([
 		["bash is too old", (script: string) => script.replace("< 503 ))", "< 99999 ))"), "this is bash " + execFileSync("bash", ["-c", "echo $BASH_VERSION"], { encoding: "utf8" }).trim() + ", but"],
-		["a codex reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x"), "a codex reviewer must be MODEL:FOCUS, not gpt-x\n"],
+		["a codex reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x"), "a codex or agy reviewer must be MODEL:FOCUS, not gpt-x\n"],
+		["an agy reviewer isn't MODEL:FOCUS", (script: string) => script.replace(/^agy_reviewers=\(\S+\)/m, "agy_reviewers=(gemini-x)"), "a codex or agy reviewer must be MODEL:FOCUS, not gemini-x\n"],
 		["a reviewer is listed twice", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CLAUDE_REVIEWERS[0] + " "), "reviewers " + CLAUDE_REVIEWERS[0] + " and " + CLAUDE_REVIEWERS[0] + " would both save their reviews in ~/.ai-code-reviews/" + CLAUDE_REVIEWERS[0] + "\n"],
 		["two reviewers' words differ only in `:` and `+`", (script: string) => script.replace(/^claude_reviewers=\(/m, "claude_reviewers=(" + CODEX_WORDS[0]!.replace(":", "+") + " "), "reviewers " + CODEX_WORDS[0] + " and " + CODEX_WORDS[0]!.replace(":", "+") + " would both save their reviews in ~/.ai-code-reviews/" + CODEX_WORDS[0]!.replace(":", "+") + "\n"],
 		["a focus has no prompt", (script: string) => script.replace(/^codex_reviewers=\(\S+/m, "codex_reviewers=(gpt-x:nonexistent"), "no prompt $ROOT/clank-right/bin/../review-prompts/nonexistent.md\n"],
 		["common.md is missing", (script: string) => script, "no prompt $ROOT/clank-right/bin/../review-prompts/common.md\n"],
-		["optional_reviewers has a word that no reviewer has", (script: string) => script.replace(/^optional_reviewers=\(/m, "optional_reviewers=(gpt-x:general "), "optional_reviewers has gpt-x:general, which is not a word of codex_reviewers or claude_reviewers\n"],
+		["optional_reviewers has a word that no reviewer has", (script: string) => script.replace(/^optional_reviewers=\(/m, "optional_reviewers=(gpt-x:general "), "optional_reviewers has gpt-x:general, which is not a word of codex_reviewers, claude_reviewers or agy_reviewers\n"],
 		["claude_fallback_effort isn't a level", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=highest"), "claude_fallback_effort must be low, medium or high, not highest\n"],
 		["claude_fallback_effort is a level that would cap nothing", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=max"), "claude_fallback_effort must be low, medium or high, not max\n"],
 		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "every reviewer is optional and no --extra names one, so nothing would review HEAD\n"],
@@ -522,6 +590,8 @@ describe("review-commits", () => {
 			await writeFile(join(home_bin, name), "#!/usr/bin/env bash\necho \"subject $(git log -1 --format=%s)\"\n");
 			await chmod(join(home_bin, name), 0o755);
 		}
+		await writeFile(join(home_bin, "agy"), "#!/usr/bin/env bash\ngit log -1 --format='subject %s' | jq -Rs '{status: \"SUCCESS\", response: rtrimstr(\"\\n\")}'\n");
+		await chmod(join(home_bin, "agy"), 0o755);
 		let reviewed = repo;
 		if (borrowing) {
 			reviewed = join(root, "borrower");
@@ -543,17 +613,20 @@ describe("review-commits", () => {
 		await mkdir(home_bin);
 		await writeFile(join(home_bin, "codex"), PROBE_CODEX);
 		await writeFile(join(home_bin, "claude"), PROBE_CLAUDE);
+		await writeFile(join(home_bin, "agy"), PROBE_AGY);
 		const settings = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "bash \"$HOME/hooks/firewall\" --strict" }, { type: "command", command: "~/top-hook" }] }] } };
 		for (const [file, text] of [
 			[".ai-code-reviews/m/old", "old review"], [".codex/sessions/s.jsonl", "transcript"], [".codex/auth.json", "token"], [".codex/config.toml", "x = 1"],
 			[".claude/projects/p/s.jsonl", "transcript"], [".claude/sessions/1.json", "session"], [".claude/history.jsonl", "prompts"], [".claude/.credentials.json", "claude token"],
 			[".claude/settings.json", JSON.stringify(settings)], ["hooks/firewall", "#!/bin/sh"], ["hooks/other", "other"], ["top-hook", "#!/bin/sh"], [".config/claude-outbound-firewall/blocked-strings", "name"], [".config/gh/hosts.yml", "secret"],
+			[".gemini/antigravity-cli/antigravity-oauth-token-unified", "agy token"], [".gemini/antigravity-cli/antigravity-oauth-token-unified-session", ""],
+			[".gemini/antigravity-cli/brain/old/transcript.jsonl", "transcript"], [".gemini/config/config.json", "{}"],
 			[".claude/.oauth_refresh.lock/held", ""], ["dotfiles/commands/review.md", "cmd"], ["dotfiles/todos/t.json", "todo"],
 		] as const) {
 			await mkdir(join(home, file, ".."), { recursive: true });
 			await writeFile(join(home, file), text);
 		}
-		for (const file of ["bin/codex", "bin/claude", "hooks/firewall", "top-hook"]) {
+		for (const file of ["bin/codex", "bin/claude", "bin/agy", "hooks/firewall", "top-hook"]) {
 			await chmod(join(home, file), 0o755);
 		}
 		// Links like those that home-manager or a dotfiles repository makes: one to an entry that the reviewer sees, one to an entry that it doesn't
@@ -564,8 +637,8 @@ describe("review-commits", () => {
 		expect(result.status).toBe(0);
 		for (const reviewer of CODEX_WORDS) {
 			const review = await readFile(review_path(reviewer, commit), "utf8");
-			// The home directory has only the PATH dirs in it, codex's own files, and claude's directory, empty
-			expect(review).toContain("home ./.claude ./.codex ./.codex/auth.json ./.codex/auth.lock ./.codex/config.toml ./bin ./bin/claude ./bin/codex \n");
+			// The home directory has only the PATH dirs in it, codex's own files, and the directories of claude and agy, empty
+			expect(review).toContain("home ./.claude ./.codex ./.codex/auth.json ./.codex/auth.lock ./.codex/config.toml ./.gemini ./bin ./bin/agy ./bin/claude ./bin/codex \n");
 			// Of the test's directory in /tmp, only the clone's directory and the objects that it borrows are there
 			expect(review).toContain("root home repo tmp \n");
 			expect(review).not.toContain("calls");
@@ -578,9 +651,9 @@ describe("review-commits", () => {
 		}
 		for (const model of CLAUDE_REVIEWERS) {
 			const review = await readFile(review_path(model, commit), "utf8");
-			// Outside ~/.claude, the home directory has only codex's directory, empty; the PATH dirs; the hook scripts, without
+			// Outside ~/.claude, the home directory has only the directories of codex and agy, empty; the PATH dirs; the hook scripts, without
 			// their neighbors; claude_hook_files; the target of the link to commands; and the target of the link to todos, empty
-			expect(review).toContain("home ./.claude ./.codex ./.config ./.config/claude-outbound-firewall ./.config/claude-outbound-firewall/blocked-strings ./bin ./bin/claude ./bin/codex ./dotfiles ./dotfiles/commands ./dotfiles/commands/review.md ./dotfiles/todos ./hooks ./hooks/firewall ./top-hook \n");
+			expect(review).toContain("home ./.claude ./.codex ./.config ./.config/claude-outbound-firewall ./.config/claude-outbound-firewall/blocked-strings ./.gemini ./bin ./bin/agy ./bin/claude ./bin/codex ./dotfiles ./dotfiles/commands ./dotfiles/commands/review.md ./dotfiles/todos ./hooks ./hooks/firewall ./top-hook \n");
 			// In ~/.claude, other files can't be read, and other directories are empty; the refresh lock is the real one
 			expect(review).toContain("claude ./.credentials.json ./.oauth_refresh.lock ./.oauth_refresh.lock/held ./commands ./history.jsonl ./projects ./sessions ./settings.json ./todos \n");
 			expect(review).toContain("history unreadable\n");
@@ -593,6 +666,19 @@ describe("review-commits", () => {
 			const runs = await readdir(review_path(model, commit) + ".transcript");
 			expect(runs).toHaveLength(1);
 			expect(await readFile(join(review_path(model, commit) + ".transcript", runs[0]!, "p/s.jsonl"), "utf8")).toBe("own session\n");
+		}
+		for (const reviewer of AGY_WORDS) {
+			const review = await readFile(review_path(reviewer, commit), "utf8");
+			// The home directory has only the PATH dirs in it, agy's login and an empty brain/, and the directories of claude and codex, empty
+			const agy_files = ["", "/antigravity-oauth-token-unified", "/antigravity-oauth-token-unified-session", "/brain"].map((file) => "./.gemini/antigravity-cli" + file).join(" ");
+			expect(review).toContain("home ./.claude ./.codex ./.gemini " + agy_files + " ./bin ./bin/agy ./bin/claude ./bin/codex \n");
+			expect(review).toContain("login agy token\nlogin is read-only\n");
+			const processes = /^processes (\d+)$/m.exec(review);
+			A(processes !== null, "the probe must count the processes it sees");
+			A.lte(Number(processes[1]), 10);
+			const runs = await readdir(review_path(reviewer, commit) + ".transcript");
+			expect(runs).toHaveLength(1);
+			expect(await readFile(join(review_path(reviewer, commit) + ".transcript", runs[0]!, "id/transcript.jsonl"), "utf8")).toBe("own transcript\n");
 		}
 		// The lock that claude makes in its directory is in the real one, which every claude shares
 		expect(await readdir(join(home, ".claude", ".refresh.lock"))).toEqual([]);

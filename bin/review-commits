@@ -7,14 +7,15 @@
 # claude_fallback_effort), all at once, in a `git clone --shared` of the
 # current repository with COMMIT (or LAST) checked out; except that each
 # reviewer of optional_reviewers below reviews only if an --extra names it,
-# with its word in codex_reviewers or claude_reviewers, e.g. --extra
-# gpt-6.3-astra:general. An --extra that names a reviewer that isn't optional
-# changes nothing. Saves each review to ~/.ai-code-reviews/DIR/NAME, where DIR
-# is the reviewer's word with each `:` made `+` (MODEL+FOCUS for a codex
-# reviewer), and NAME is the full hash of COMMIT, or FULL_BASE..FULL_LAST. Next
-# to its review, a codex reviewer's transcript goes to NAME.log, and a Claude
-# reviewer's session files go to the directory NAME.transcript/RUN, where RUN
-# is the name of the run's temporary directory.
+# with its word in codex_reviewers, claude_reviewers or agy_reviewers, e.g.
+# --extra gpt-6.3-astra:general. An --extra that names a reviewer that isn't
+# optional changes nothing. Saves each review to ~/.ai-code-reviews/DIR/NAME,
+# where DIR is the reviewer's word with each `:` made `+` (MODEL+FOCUS for a
+# codex or agy reviewer), and NAME is the full hash of COMMIT, or
+# FULL_BASE..FULL_LAST. Next to its review, a codex reviewer's transcript and an
+# agy reviewer's errors go to NAME.log, and a Claude reviewer's session files
+# and an agy reviewer's transcript go to the directory NAME.transcript/RUN,
+# where RUN is the name of the run's temporary directory.
 # Prints each review as soon as its reviewer exits (one review at a time),
 # followed by a line that names the reviewers whose reviews aren't printed yet,
 # if any. Once every reviewer has exited, deletes the clone, and exits with
@@ -22,10 +23,10 @@
 # processes it started, deletes the clone, and exits with status 130 or 143.
 # Runs each reviewer in a bwrap sandbox (see make_sandbox). Exits with status 2
 # if bash is older than 5.3, if bwrap or jq is not on PATH, if a REVIEWER is
-# not a word of codex_reviewers or claude_reviewers, or if no reviewer would
-# review (every reviewer is optional, and no --extra names one). Shows the
-# reviewers the copy of AGENTS.md that is for agents that review commits (see
-# show_review_copy).
+# not a word of codex_reviewers, claude_reviewers or agy_reviewers, or if no
+# reviewer would review (every reviewer is optional, and no --extra names one).
+# Shows the reviewers the copy of AGENTS.md that is for agents that review
+# commits (see show_review_copy).
 
 set -euo pipefail
 
@@ -36,10 +37,14 @@ set -euo pipefail
 # says: "If there is no finding that a person would definitely love to see and
 # fix, prefer outputting no findings." A model may review with several focuses.
 # Each reviewer's reviews are saved under its word with each `:` made `+`
-# (MODEL+FOCUS for a codex reviewer), because Windows allows no `:` in file
-# names, and Syncthing may sync ~/.ai-code-reviews to Windows.
+# (MODEL+FOCUS for a codex or agy reviewer), because Windows allows no `:` in
+# file names, and Syncthing may sync ~/.ai-code-reviews to Windows.
 codex_reviewers=(gpt-6.3-astra:general gpt-6.2-sol:general gpt-6.2-sol:approach gpt-6.2-sol:text)
 claude_reviewers=(claude-mythos-5-2 claude-opus-5-6)
+# Each agy reviewer is MODEL:FOCUS too, and gets the same prompt as a codex
+# reviewer with that FOCUS, followed by agy_note. agy (Google's Antigravity CLI)
+# has a model ID for each reasoning effort of a model; `agy models` lists them.
+agy_reviewers=(gemini-4-neon-xhigh:general)
 # The reviewers above that review only if an --extra names them, each with its
 # word above. Astra is here because, in November 2026, the reviews of an
 # earlier Astra, gpt-6-astra, were taking about 65% of our Codex usage.
@@ -59,11 +64,21 @@ claude_fallback_effort=high
 # outbound-firewall hook denies every command without its config.
 claude_hook_files=(.config/claude-outbound-firewall)
 
+# What an agy reviewer's prompt ends with. agy runs commands in a sandbox of its
+# own (see agy_home_options), whose hostname would have the reviewer stop where
+# AGENTS.md says to check it.
+agy_note="Your shell commands run in a sandbox without network access, in which \`hostname\` prints \`sandbox\` instead of \`$HOSTNAME\`, the name of this machine. Never ask to run a command outside that sandbox: nobody is there to approve it, so your review would end at that point, unfinished."
+# Prints the review from what agy prints with --output-format json. Fails if agy
+# ended the review early: where it denies a command, it exits with status 0,
+# having printed only what the model wrote before that.
+agy_filter='(.response // ""), (if .status != "SUCCESS" or (.denied_actions // []) != [] or (.response // "") == "" then "agy ended the review early: \(del(.response))\n" | halt_error(1) else empty end)'
+
 # The temporary directory that holds the clone; cleanup() deletes it.
 tmp=
-# The directories of codex and claude, which hold their transcripts
+# The directories of codex, claude and agy, which hold their transcripts
 codex_home=${CODEX_HOME:-$HOME/.codex}
 claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+agy_dir=$HOME/.gemini
 
 # Prints $1 to stderr, then exits with status 2.
 die() {
@@ -88,13 +103,13 @@ full_hash() {
 
 # Succeeds if the reviewers may see the directory $1, which is in the home
 # directory: it isn't the home directory, and it neither holds nor is in
-# ~/.ai-code-reviews or the directory of claude or codex.
+# ~/.ai-code-reviews or the directory of claude, codex or agy.
 may_show_dir() {
 	local hidden
 	if [[ $1 != "$HOME"/?* ]]; then
 		return 1
 	fi
-	for hidden in "$HOME/.ai-code-reviews" "$claude_dir" "$codex_home"; do
+	for hidden in "$HOME/.ai-code-reviews" "$claude_dir" "$codex_home" "$agy_dir"; do
 		if [[ $hidden == "$1" || $hidden == "$1"/* || $1 == "$hidden"/* ]]; then
 			return 1
 		fi
@@ -118,34 +133,35 @@ drop_unasked() {
 # Sets the array `sandbox` (which main declares) to the start of a bwrap
 # command line that runs a reviewer without letting it read other reviews of
 # the same commits: it hides the home directory (~/.ai-code-reviews, and the
-# transcripts of claude and codex), the directories of claude and codex
-# wherever they are, /tmp, /var/tmp and the directory that $tmp is in (the
+# transcripts of claude, codex and agy), the directories of claude, codex and
+# agy wherever they are, /tmp, /var/tmp and the directory that $tmp is in (the
 # clones and files of other runs), and other processes. Then it shows the
 # reviewer, read-only: the objects that the clone in $tmp/repo borrows,
-# directly or through the repositories that it borrows from; every directory on
+# directly or through the repositories that it borrows from (it also sets the
+# array `stores`, which main declares, to their directories); every directory on
 # PATH that is in the home directory (see may_show_dir), and ~/.rustup (the
 # toolchains that rustup's rustc and cargo run); and the directory of the file
-# that `claude` or `codex` on PATH links to, if it's in the home directory, as
-# with Claude's native installer. Any other link in a PATH directory to
-# elsewhere in the home directory, such as uv's ~/.local/bin/python3, is broken
-# in the sandbox. Last, it shows the reviewer $tmp, writable.
-# codex_home_options and claude_home_options make the rest of the options for
-# each kind of reviewer.
+# that `claude`, `codex` or `agy` on PATH links to, if it's in the home
+# directory, as with Claude's native installer. Any other link in a PATH
+# directory to elsewhere in the home directory, such as uv's
+# ~/.local/bin/python3, is broken in the sandbox. Last, it shows the reviewer
+# $tmp, writable. codex_home_options, claude_home_options and agy_home_options
+# make the rest of the options for each kind of reviewer.
 make_sandbox() {
 	sandbox=(bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent
 		--tmpfs "$HOME" --tmpfs /tmp --tmpfs /var/tmp --tmpfs "${tmp%/*}")
 	local dir store tool
-	for dir in "$claude_dir" "$codex_home"; do
+	for dir in "$claude_dir" "$codex_home" "$agy_dir"; do
 		if [[ -d $dir ]]; then
 			sandbox+=(--tmpfs "$(readlink -f "$dir")")
 		fi
 	done
 	# Object stores whose alternates are still to be read, and those already shown
-	local -a stores=("$tmp/repo/.git/objects")
+	local -a unread=("$tmp/repo/.git/objects")
 	local -A shown=()
-	while (( ${#stores[@]} > 0 )); do
-		store=${stores[0]}
-		stores=("${stores[@]:1}")
+	while (( ${#unread[@]} > 0 )); do
+		store=${unread[0]}
+		unread=("${unread[@]:1}")
 		if [[ ! -r $store/info/alternates ]]; then
 			continue
 		fi
@@ -159,13 +175,14 @@ make_sandbox() {
 			if [[ -z ${shown[$dir]-} ]]; then
 				shown[$dir]=1
 				sandbox+=(--ro-bind "$dir" "$dir")
-				stores+=("$dir")
+				unread+=("$dir")
 			fi
 		done < "$store/info/alternates"
 	done
+	stores=("${!shown[@]}")
 	local -a path_dirs
 	IFS=: read -ra path_dirs <<< "$PATH"
-	for tool in claude codex; do
+	for tool in claude codex agy; do
 		if dir=$(readlink -f "$(command -v "$tool")"); then
 			path_dirs+=("${dir%/*}")
 		fi
@@ -268,6 +285,44 @@ claude_home_options() {
 	done
 }
 
+# Sets the array `agy_options` (which main declares) to more bwrap options for
+# an agy reviewer: in agy's directory (~/.gemini), which make_sandbox empties,
+# its login, read-only. (agy refreshes a login that has expired; it can't save
+# the new one here, and goes on without saving it.) agy keeps its login in these
+# files only in an SSH session, and otherwise in the desktop's keyring.
+# Sets `agy_settings` to the settings that main gives agy, as JSON. They have agy
+# run each command in a sandbox of its own, inside ours, since the policy of a
+# Google Workspace may allow commands without approval only there. That sandbox
+# shows the commands the clone, but of the rest only system directories such as
+# /usr and what `read_file` rules name: here NixOS's programs, the home directory
+# (as make_sandbox left it) and the objects that the clone borrows. A rule for /
+# would keep that sandbox from starting.
+agy_home_options() {
+	local file dir
+	local -a readable=()
+	agy_options=()
+	for file in antigravity-oauth-token-unified antigravity-oauth-token-unified-session; do
+		file=$agy_dir/antigravity-cli/$file
+		agy_options+=(--ro-bind-try "$file" "$file")
+	done
+	for dir in /nix /run/current-system "$HOME" "${stores[@]}"; do
+		if [[ -d $dir ]]; then
+			readable+=("$dir")
+		fi
+	done
+	agy_settings=$(jq -cn '{toolPermission: "proceed-in-sandbox", enableTerminalSandbox: true, permissions: {allow: [$ARGS.positional[] | "read_file(\(.))"]}}' --args "${readable[@]}")
+}
+
+# Prints the prompt that has a reviewer with focus $1 review $2, such as "commit
+# HASH (HEAD)". $3 is the directory of the prompts.
+print_prompt() {
+	echo "You are reviewing code changes made by another engineer: $2 in this repository. Use git to see the changes and their commit messages."
+	echo
+	cat "$3/$1.md"
+	echo
+	cat "$3/common.md"
+}
+
 # Replaces AGENTS.md in the clone $1 with the copy that `$2 review-copy` makes
 # for agents that review commits, which leaves out some instructions for
 # making changes, and makes git ignore that change in the working tree, so that
@@ -332,7 +387,7 @@ main() {
 	fi
 
 	# What the reviewers get told to review, and the review files' name
-	local base last name claude_target codex_target
+	local base last name claude_target prompt_target
 	if [[ $arg == *..* ]]; then
 		base=$(full_hash "${arg%%..*}")
 		last=$(full_hash "${arg#*..}")
@@ -341,19 +396,19 @@ main() {
 		fi
 		name=$base..$last
 		claude_target="commits $base..$last"
-		codex_target="the commits after $base up to and including $last (HEAD)"
+		prompt_target="the commits after $base up to and including $last (HEAD)"
 	else
 		last=$(full_hash "$arg")
 		name=$last
 		claude_target="commit $last"
-		codex_target="commit $last (HEAD)"
+		prompt_target="commit $last (HEAD)"
 	fi
 
 	if ! command -v bwrap > /dev/null; then
 		die "bwrap is not on PATH; install bubblewrap (pkgs.bubblewrap on NixOS), which runs each reviewer in a sandbox"
 	fi
 	if ! command -v jq > /dev/null; then
-		die "jq is not on PATH; Claude reviewers need it to build the settings that review-commits gives claude, and to find the files that claude's settings name"
+		die "jq is not on PATH; review-commits needs it to build the settings that it gives claude and agy, to find the files that claude's settings name, and to read what agy prints"
 	fi
 	# claude ignores a cap that isn't one of its levels, and a cap of xhigh or
 	# max would leave the fallback model at the xhigh of --effort
@@ -363,12 +418,12 @@ main() {
 	local bin prompts reviewer model focus
 	bin=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 	prompts=$bin/../review-prompts
-	for reviewer in "${codex_reviewers[@]}"; do
+	for reviewer in "${codex_reviewers[@]}" "${agy_reviewers[@]}"; do
 		if [[ ! $reviewer =~ ^[^:]+:[^:]+$ ]]; then
-			die "a codex reviewer must be MODEL:FOCUS, not $reviewer"
+			die "a codex or agy reviewer must be MODEL:FOCUS, not $reviewer"
 		fi
 	done
-	for focus in "${codex_reviewers[@]#*:}" common; do
+	for focus in "${codex_reviewers[@]#*:}" "${agy_reviewers[@]#*:}" common; do
 		if [[ ! -r $prompts/$focus.md ]]; then
 			die "no prompt $prompts/$focus.md"
 		fi
@@ -379,7 +434,8 @@ main() {
 	local -A words=() word_in=() optional=() extra=()
 	local -a unknown=()
 	local dir
-	for reviewer in "${codex_reviewers[@]}" "${claude_reviewers[@]}"; do
+	local -a reviewers=("${codex_reviewers[@]}" "${claude_reviewers[@]}" "${agy_reviewers[@]}")
+	for reviewer in "${reviewers[@]}"; do
 		dir=${reviewer//:/+}
 		if [[ -n ${word_in[$dir]-} ]]; then
 			die "reviewers ${word_in[$dir]} and $reviewer would both save their reviews in ~/.ai-code-reviews/$dir"
@@ -389,7 +445,7 @@ main() {
 	done
 	for reviewer in "${optional_reviewers[@]}"; do
 		if [[ -z ${words[$reviewer]-} ]]; then
-			die "optional_reviewers has $reviewer, which is not a word of codex_reviewers or claude_reviewers"
+			die "optional_reviewers has $reviewer, which is not a word of codex_reviewers, claude_reviewers or agy_reviewers"
 		fi
 		optional[$reviewer]=1
 	done
@@ -400,11 +456,12 @@ main() {
 		extra[$reviewer]=1
 	done
 	if (( ${#unknown[@]} > 0 )); then
-		die "--extra got names that no reviewer has: ${unknown[*]}; the reviewers are: ${codex_reviewers[*]} ${claude_reviewers[*]}. If AGENTS.md gave this command, ask the user to fix reviewers_extra in its header, rather than running review-commits without the --extra options"
+		die "--extra got names that no reviewer has: ${unknown[*]}; the reviewers are: ${reviewers[*]}. If AGENTS.md gave this command, ask the user to fix reviewers_extra in its header, rather than running review-commits without the --extra options"
 	fi
 	drop_unasked codex_reviewers
 	drop_unasked claude_reviewers
-	if (( ${#codex_reviewers[@]} + ${#claude_reviewers[@]} == 0 )); then
+	drop_unasked agy_reviewers
+	if (( ${#codex_reviewers[@]} + ${#claude_reviewers[@]} + ${#agy_reviewers[@]} == 0 )); then
 		die "every reviewer is optional and no --extra names one, so nothing would review $arg"
 	fi
 
@@ -418,14 +475,15 @@ main() {
 	git -C "$tmp/repo" checkout --quiet --detach "$last"
 	show_review_copy "$tmp/repo" "$bin/clank-right"
 	cd "$tmp/repo"
-	local -a sandbox codex_options claude_options
-	local claude_sessions
+	local -a sandbox stores codex_options claude_options agy_options
+	local claude_sessions agy_settings
 	make_sandbox
 	codex_home_options
 	claude_home_options
+	agy_home_options
 
-	# Each reviewer runs in a sandbox of its own. A codex reviewer reads its
-	# prompt from stdin, and a Claude reviewer gets /dev/null as its stdin, so
+	# Each reviewer runs in a sandbox of its own. A codex or agy reviewer reads
+	# its prompt from stdin, and a Claude reviewer gets /dev/null as its stdin, so
 	# that it doesn't wait for input. setsid makes each reviewer the leader of a
 	# new session and process group, keeping its PID.
 	local reviews=$HOME/.ai-code-reviews transcript
@@ -439,13 +497,7 @@ main() {
 		focus=${reviewer#*:}
 		dir=${reviewer//:/+}
 		mkdir -p "$reviews/$dir"
-		{
-			echo "You are reviewing code changes made by another engineer: $codex_target in this repository. Use git to see the changes and their commit messages."
-			echo
-			cat "$prompts/$focus.md"
-			echo
-			cat "$prompts/common.md"
-		} > "$tmp/$dir.prompt"
+		print_prompt "$focus" "$prompt_target" "$prompts" > "$tmp/$dir.prompt"
 		setsid "${sandbox[@]}" "${codex_options[@]}" codex exec -c "model=$model" -c model_reasoning_effort=xhigh - < "$tmp/$dir.prompt" \
 			> "$reviews/$dir/$name" 2> "$reviews/$dir/$name.log" &
 		index_of[$!]=${#pending[@]}
@@ -474,6 +526,28 @@ main() {
 		pending+=("$model")
 		files+=("$reviews/$dir/$name")
 	done
+	for reviewer in "${agy_reviewers[@]}"; do
+		model=${reviewer%%:*}
+		focus=${reviewer#*:}
+		dir=${reviewer//:/+}
+		transcript=$reviews/$dir/$name.transcript/${tmp##*/}
+		mkdir -p "$transcript"
+		{
+			print_prompt "$focus" "$prompt_target" "$prompts"
+			echo
+			echo "$agy_note"
+		} > "$tmp/$dir.prompt"
+		# agy keeps its transcripts in brain/. --no-server has it run by itself,
+		# rather than start a server that other agy processes would share. With
+		# -e, jq also fails if agy printed nothing.
+		setsid "${sandbox[@]}" "${agy_options[@]}" --bind "$transcript" "$agy_dir/antigravity-cli/brain" -- \
+			bash -o pipefail -c 'agy "$@" | jq -er "$0"' "$agy_filter" \
+			--no-server --model "$model" --settings "$agy_settings" --output-format json < "$tmp/$dir.prompt" \
+			> "$reviews/$dir/$name" 2> "$reviews/$dir/$name.log" &
+		index_of[$!]=${#pending[@]}
+		pending+=("$reviewer")
+		files+=("$reviews/$dir/$name")
+	done
 	echo "review-commits: started ${#pending[@]} reviews of $name in $tmp/repo"
 
 	local i pid file status failed=0
@@ -489,10 +563,10 @@ main() {
 		cat "$file"
 		if (( status != 0 )); then
 			failed=1
-			# A Claude reviewer prints everything to its review, so only a
-			# codex reviewer has a .log, of its stderr
+			# A Claude reviewer prints everything to its review, so only codex
+			# and agy reviewers have a .log, of their stderr
 			if [[ -e $file.log ]]; then
-				echo "--- the end of its transcript, $file.log:"
+				echo "--- the end of its log, $file.log:"
 				tail -n 20 "$file.log"
 			fi
 		fi

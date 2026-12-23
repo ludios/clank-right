@@ -104,7 +104,7 @@ Every option has a default, so an empty header is valid.
 | `color_scheme` | `"both"`     | `"light"`, `"dark"`, or `"both"`, for the `"2010"` web design.                                       |
 | `sandbox_note` | `""`         | Appended to the sandbox hostname bullet, e.g. `"you're unable to hit production"`.                   |
 | `tools_extra`  | `[]`         | Installed tools worth mentioning, e.g. `["ffmpeg"]`; listed after `uv`.                              |
-| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers` or `claude_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there changes nothing. |
+| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there changes nothing. |
 
 Facts that change over time (model names, the installed tools, the
 curl-impersonate binary) are `set` at the top of `templates/AGENTS.md.vto`. The
@@ -141,12 +141,12 @@ so put `bin/` on the `PATH` of every machine that agents run on. The first
 `bash` on that `PATH` must be bash 5.3 or later (see the version check in the
 script).
 `bin/review-commits` takes a commit, or `BASE..LAST`, and has every reviewer in
-its `codex_reviewers` and `claude_reviewers` review it at once, except each
-reviewer of its `optional_reviewers`, which reviews only if an `--extra
-REVIEWER` names it with its word in `codex_reviewers` or `claude_reviewers`
+its `codex_reviewers`, `claude_reviewers` and `agy_reviewers` review it at
+once, except each reviewer of its `optional_reviewers`, which reviews only if an
+`--extra REVIEWER` names it with its word in the first three lists
 (e.g. `--extra gpt-6.3-astra:general`); the comment at its top says where the
-reviews go. To change the reviewers, edit those three lists. Renaming or
-removing a reviewer, or changing a codex reviewer's MODEL or FOCUS, makes
+reviews go. To change the reviewers, edit those four lists. Renaming or
+removing a reviewer, or changing a codex or agy reviewer's MODEL or FOCUS, makes
 `review-commits` refuse to run in each repository whose `reviewers_extra` names
 the reviewer's old word, until that `reviewers_extra` is fixed and
 `clank-right update` has regenerated that repository's `AGENTS.md`. Taking a
@@ -179,9 +179,21 @@ The reviewer `claude-opus-5-6` needs claude 2.1.354 or later: claude 2.1.348
 doesn't recognize that model, so it limits each of the model's responses to
 32,000 output tokens instead of 128,000, and prints a warning into the review.
 
+Each agy reviewer is `MODEL:FOCUS` too, and gets the same prompt as a codex
+reviewer, followed by a note on the sandbox that agy runs commands in. `agy` is
+the CLI of Google's Antigravity; `agy models` lists the models, one for each
+reasoning effort. Before the first review, run `agy` once to log in, from an SSH
+session: elsewhere, agy keeps its login in the desktop's keyring, and
+`review-commits` shows agy only the login that it keeps in a file. That sandbox
+of agy's is inside the one described below. `review-commits` uses it because the
+policy of a Google Workspace may allow agy to run commands without approval only
+there, whatever agy's options say. In it, commands have no network access. If
+the model asks to run a command outside it, agy ends the review early with exit
+status 0, and `review-commits` counts that review as failed.
+
 `review-commits` runs each reviewer in a bwrap sandbox that hides the home
-directory (other reviews, and the transcripts of claude and codex), the
-directories of claude and codex wherever they are, `/tmp` and `/var/tmp`, and
+directory (other reviews, and the transcripts of claude, codex and agy), the
+directories of claude, codex and agy wherever they are, `/tmp` and `/var/tmp`, and
 other processes, so `bwrap` (bubblewrap) and `jq` must be on the `PATH`. Of
 `~/.claude` (or `$CLAUDE_CONFIG_DIR`), a Claude reviewer sees only claude's
 login, settings, `CLAUDE.md`, plugins, skills, agents and commands, the lock
