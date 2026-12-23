@@ -104,7 +104,8 @@ Every option has a default, so an empty header is valid.
 | `color_scheme` | `"both"`     | `"light"`, `"dark"`, or `"both"`, for the `"2010"` web design.                                       |
 | `sandbox_note` | `""`         | Appended to the sandbox hostname bullet, e.g. `"you're unable to hit production"`.                   |
 | `tools_extra`  | `[]`         | Installed tools worth mentioning, e.g. `["ffmpeg"]`; listed after `uv`.                              |
-| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there changes nothing. |
+| `providers`    | `["anthropic", "openai", "google"]` | The companies whose models may get the repository's code: fewer of them, e.g. `["anthropic", "openai"]`, leaves out the reviewers of the others, through the `--providers` that it puts in the `review-commits` commands in "Code review after each commit". Without `"openai"`, `AGENTS.md` doesn't suggest asking Astra. It doesn't affect which agents you run yourself. |
+| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there, or whose provider isn't in `providers`, changes nothing. |
 
 Facts that change over time (model names, the installed tools, the
 curl-impersonate binary) are `set` at the top of `templates/AGENTS.md.vto`. The
@@ -145,7 +146,12 @@ its `codex_reviewers`, `claude_reviewers` and `agy_reviewers` review it at
 once, except each reviewer of its `optional_reviewers`, which reviews only if an
 `--extra REVIEWER` names it with its word in the first three lists
 (e.g. `--extra gpt-6.3-astra:general`); the comment at its top says where the
-reviews go. To change the reviewers, edit those four lists. Renaming or
+reviews go. With `--providers`, only the reviewers of those providers review:
+those in `codex_reviewers` are of `openai`, in `claude_reviewers` of
+`anthropic`, and in `agy_reviewers` of `google`; so `--providers
+anthropic,openai` leaves out the Gemini review. A repository's `providers`
+option puts that in its commands. To change the reviewers, edit those four
+lists. Renaming or
 removing a reviewer, or changing a codex or agy reviewer's MODEL or FOCUS, makes
 `review-commits` refuse to run in each repository whose `reviewers_extra` names
 the reviewer's old word, until that `reviewers_extra` is fixed and

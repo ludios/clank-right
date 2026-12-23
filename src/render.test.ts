@@ -146,6 +146,22 @@ describe("render", () => {
 		expect(adding).toContain("\n`review-commits` runs the reviewers in a `git clone --shared`");
 	});
 
+	it("names the providers in the review-commits commands only if some are left out, before any --extra", async () => {
+		expect(await render_with({ providers: ["google", "openai", "anthropic"] })).toContain("\n\treview-commits <sha>\n");
+		const text = await render_with({ providers: ["anthropic", "openai"], reviewers_extra: ["model-1.2:focus"] });
+		const command = "review-commits --providers anthropic,openai --extra model-1.2:focus";
+		expect(text).toContain("\n\t" + command + " <sha>\n");
+		expect(text).toContain("with `" + command + " <sha before your first commit>..");
+	});
+
+	it("doesn't suggest asking Astra if openai isn't one of the providers", async () => {
+		expect(await render_with({ providers: ["openai"] })).toContain("ask Astra for help");
+		const text = await render_with({ providers: ["anthropic", "google"] });
+		expect(text).not.toMatch(/Astra|codex exec/);
+		expect(text).toContain("# Avoid consuming tokens in excess\n\nUse `rg` in various ways until you know you need the rest of the file.\n\n# The user isn't always right\n");
+		expect(text).toContain("\"needs no\", etc.\n\n# Code conventions\n");
+	});
+
 	it("renders the web design variants", async () => {
 		expect(await render_with({})).not.toContain("# Web design");
 		const dark = await render_with({ web_design: "2010", color_scheme: "dark" });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Usage: review-commits [--extra REVIEWER]... COMMIT
-#    or: review-commits [--extra REVIEWER]... BASE..LAST
+# Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT
+#    or: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST
 #
 # Gets COMMIT, or the commits after BASE up to and including LAST, reviewed by
 # every reviewer below at xhigh reasoning (but claude_fallback_model at
@@ -9,7 +9,9 @@
 # reviewer of optional_reviewers below reviews only if an --extra names it,
 # with its word in codex_reviewers, claude_reviewers or agy_reviewers, e.g.
 # --extra gpt-6.3-astra:general. An --extra that names a reviewer that isn't
-# optional changes nothing. Saves each review to ~/.ai-code-reviews/DIR/NAME,
+# optional changes nothing. With --providers, only the reviewers of those
+# providers review, whatever --extra names: openai has codex_reviewers,
+# anthropic has claude_reviewers, and google has agy_reviewers. Saves each review to ~/.ai-code-reviews/DIR/NAME,
 # where DIR is the reviewer's word with each `:` made `+` (MODEL+FOCUS for a
 # codex or agy reviewer), and NAME is the full hash of COMMIT, or
 # FULL_BASE..FULL_LAST. Next to its review, a codex reviewer's transcript and an
@@ -24,7 +26,8 @@
 # Runs each reviewer in a bwrap sandbox (see make_sandbox). Exits with status 2
 # if bash is older than 5.3, if bwrap or jq is not on PATH, if a REVIEWER is
 # not a word of codex_reviewers, claude_reviewers or agy_reviewers, or if no
-# reviewer would review (every reviewer is optional, and no --extra names one).
+# reviewer would review (for example, because every reviewer of the PROVIDERs is
+# optional, and no --extra names one), or if a PROVIDER is unknown.
 # Shows the reviewers the copy of AGENTS.md that is for agents that review
 # commits (see show_review_copy).
 
@@ -89,7 +92,7 @@ die() {
 # Prints $1 and the usage to stderr, then exits with status 2.
 die_usage() {
 	echo "review-commits: $1" >&2
-	echo "Usage: review-commits [--extra REVIEWER]... COMMIT, or review-commits [--extra REVIEWER]... BASE..LAST" >&2
+	echo "Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT, or review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST" >&2
 	exit 2
 }
 
@@ -116,12 +119,17 @@ may_show_dir() {
 	done
 }
 
-# Removes from the array named $1 every reviewer that is a key of `optional`
-# but not of `extra` (both of which main declares).
+# Removes from the array named $1, which has the reviewers of provider $2, every
+# reviewer that is a key of `optional` but not of `extra`; or every reviewer, if
+# $2 is not a key of `providers` (main declares all three).
 drop_unasked() {
 	local -n list=$1
 	local -a kept=()
 	local reviewer
+	if [[ -z ${providers[$2]-} ]]; then
+		list=()
+		return
+	fi
 	for reviewer in "${list[@]}"; do
 		if [[ -z ${optional[$reviewer]-} || -n ${extra[$reviewer]-} ]]; then
 			kept+=("$reviewer")
@@ -368,6 +376,19 @@ main() {
 		die "this is bash $BASH_VERSION, but review-commits needs bash 5.3 or later, whose \`wait -n\` returns every reviewer that has exited"
 	fi
 
+	# The providers whose reviewers may review, as keys
+	local -A providers=([anthropic]=1 [openai]=1 [google]=1)
+	if (( $# > 0 )) && [[ $1 == --providers ]]; then
+		if [[ ! ${2-} =~ ^(anthropic|openai|google)(,(anthropic|openai|google))*$ ]]; then
+			die_usage "--providers needs one or more of anthropic, openai and google, separated by commas"
+		fi
+		local provider
+		providers=()
+		for provider in ${2//,/ }; do
+			providers[$provider]=1
+		done
+		shift 2
+	fi
 	# The reviewers that --extra names, in order. An empty REVIEWER is
 	# refused: it names no reviewer, and bash refuses an empty string as a key.
 	local -a extras=()
@@ -379,7 +400,7 @@ main() {
 		shift 2
 	done
 	if (( $# != 1 )); then
-		die_usage "expected one COMMIT or BASE..LAST after any --extra REVIEWER pairs (which go first), but got $# arguments after them"
+		die_usage "expected one COMMIT or BASE..LAST after any --providers and then any --extra REVIEWER pairs (which go first), but got $# arguments after them"
 	fi
 	local arg=$1
 	if [[ $arg == *...* ]]; then
@@ -458,11 +479,11 @@ main() {
 	if (( ${#unknown[@]} > 0 )); then
 		die "--extra got names that no reviewer has: ${unknown[*]}; the reviewers are: ${reviewers[*]}. If AGENTS.md gave this command, ask the user to fix reviewers_extra in its header, rather than running review-commits without the --extra options"
 	fi
-	drop_unasked codex_reviewers
-	drop_unasked claude_reviewers
-	drop_unasked agy_reviewers
+	drop_unasked codex_reviewers openai
+	drop_unasked claude_reviewers anthropic
+	drop_unasked agy_reviewers google
 	if (( ${#codex_reviewers[@]} + ${#claude_reviewers[@]} + ${#agy_reviewers[@]} == 0 )); then
-		die "every reviewer is optional and no --extra names one, so nothing would review $arg"
+		die "nothing would review $arg: every reviewer is either optional and not named by an --extra, or of a provider that --providers leaves out"
 	fi
 
 	local top

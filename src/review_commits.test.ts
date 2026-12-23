@@ -409,6 +409,18 @@ describe("review-commits", () => {
 	});
 
 	it.each([
+		["openai", CODEX_WORDS],
+		["anthropic", CLAUDE_REVIEWERS],
+		["google", AGY_WORDS],
+		["google,anthropic", [...CLAUDE_REVIEWERS, ...AGY_WORDS]],
+	])("with --providers %s, runs only their reviewers, though every optional reviewer is named by an --extra", async (providers, reviewers) => {
+		const result = review_commits(["--providers", providers, ...EVERY_EXTRA, "HEAD"]);
+		expect(result.stderr).toBe("");
+		expect(result.status).toBe(0);
+		expect((await readdir(calls)).toSorted()).toEqual(reviewers.toSorted());
+	});
+
+	it.each([
 		["a codex reviewer's model without its focus", [CODEX_TRIPLES[0]![1]], ["review-commits: --extra got names that no reviewer has: " + CODEX_TRIPLES[0]![1] + "; the reviewers are: " + REVIEWERS.join(" ") + ". If AGENTS.md gave this command, ask the user to fix reviewers_extra in its header"]],
 		["two words that no reviewer has, among reviewers' words", ["gpt-x:general", CLAUDE_REVIEWERS[0]!, CODEX_WORDS[0]!, "gpt-y:general"], ["review-commits: --extra got names that no reviewer has: gpt-x:general gpt-y:general; the reviewers are: "]],
 	])("refuses with status 2, starting no reviewer, when --extra names %s", async (_, extras, messages) => {
@@ -560,7 +572,7 @@ describe("review-commits", () => {
 		["optional_reviewers has a word that no reviewer has", (script: string) => script.replace(/^optional_reviewers=\(/m, "optional_reviewers=(gpt-x:general "), "optional_reviewers has gpt-x:general, which is not a word of codex_reviewers, claude_reviewers or agy_reviewers\n"],
 		["claude_fallback_effort isn't a level", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=highest"), "claude_fallback_effort must be low, medium or high, not highest\n"],
 		["claude_fallback_effort is a level that would cap nothing", (script: string) => script.replace(/^claude_fallback_effort=.*$/m, "claude_fallback_effort=max"), "claude_fallback_effort must be low, medium or high, not max\n"],
-		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "every reviewer is optional and no --extra names one, so nothing would review HEAD\n"],
+		["every reviewer is optional", (script: string) => script.replace(/^optional_reviewers=\(.*$/m, "optional_reviewers=(" + REVIEWERS.join(" ") + ")"), "nothing would review HEAD: every reviewer is either optional and not named by an --extra, or of a provider that --providers leaves out\n"],
 	])("refuses to run with status 2, starting no reviewer, when %s", async (description, edit, message) => {
 		// A copy of the script, edited, that finds review-prompts/ next to its bin/: the real one, or a copy without common.md
 		const bin = join(root, "clank-right", "bin");
@@ -698,10 +710,17 @@ describe("review-commits", () => {
 		[["--extra", CLAUDE_REVIEWERS[0]!]],
 		[["HEAD", "--extra", CLAUDE_REVIEWERS[0]!]],
 		[["--skip", CLAUDE_REVIEWERS[0]!, "HEAD"]],
+		[["--providers"]],
+		[["--providers", "google"]],
+		[["--providers", "", "HEAD"]],
+		[["--providers", "agy", "HEAD"]],
+		[["--providers", "google,", "HEAD"]],
+		[["--providers", "google openai", "HEAD"]],
+		[["--extra", CLAUDE_REVIEWERS[0]!, "--providers", "google", "HEAD"]],
 	])("refuses the arguments %j with status 2, starting no reviewer", async (args: string[]) => {
 		const result = review_commits(args);
 		expect(result.status).toBe(2);
-		expect(result.stderr).toContain("Usage: review-commits [--extra REVIEWER]... COMMIT, or review-commits [--extra REVIEWER]... BASE..LAST\n");
+		expect(result.stderr).toContain("Usage: review-commits [--providers PROVIDER,...] [--extra REVIEWER]... COMMIT, or review-commits [--providers PROVIDER,...] [--extra REVIEWER]... BASE..LAST\n");
 		expect(await readdir(calls)).toEqual([]);
 		expect(await readdir(tmp)).toEqual([]);
 	});

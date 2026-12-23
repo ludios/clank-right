@@ -20,6 +20,7 @@ web_design      = "2010"
 color_scheme    = "dark"
 sandbox_note    = "you're unable to hit production"
 tools_extra     = ["natscli (bin: nats)", "nats-server"]
+providers       = ["openai", "anthropic"]
 reviewers_extra = ["model-1.2:focus", "other-model"]
 `);
 		expect(options).toEqual({
@@ -34,6 +35,7 @@ reviewers_extra = ["model-1.2:focus", "other-model"]
 			color_scheme:    "dark",
 			sandbox_note:    "you're unable to hit production",
 			tools_extra:     ["natscli (bin: nats)", "nats-server"],
+			providers:       ["openai", "anthropic"],
 			reviewers_extra: ["model-1.2:focus", "other-model"],
 		});
 	});
@@ -50,6 +52,8 @@ reviewers_extra = ["model-1.2:focus", "other-model"]
 		expect(() => parse_options("conventions = \"theirs\"")).toThrow("`conventions` must be one of");
 		expect(() => parse_options("package_manager = \"npm\"")).toThrow("`package_manager` must be one of");
 		expect(() => parse_options("python_indent = \"2\"")).toThrow("`python_indent` must be one of");
+		expect(() => parse_options("providers = [\"agy\"]")).toThrow("`providers` must be one of");
+		expect(() => parse_options("providers = []")).toThrow("`providers` must name at least one provider");
 	});
 
 	it("rejects values of the wrong shape", () => {

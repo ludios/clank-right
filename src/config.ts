@@ -10,6 +10,7 @@ export const PACKAGE_MANAGERS = ["pnpm", "bun"] as const;
 export const PYTHON_INDENTS   = ["spaces", "tabs"] as const;
 export const WEB_DESIGNS      = ["none", "2010", "custom"] as const;
 export const COLOR_SCHEMES    = ["light", "dark", "both"] as const;
+export const PROVIDERS        = ["anthropic", "openai", "google"] as const;
 
 type Language       = (typeof LANGUAGES)[number];
 type Conventions    = (typeof CONVENTIONS)[number];
@@ -17,6 +18,7 @@ type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 type PythonIndent   = (typeof PYTHON_INDENTS)[number];
 type WebDesign      = (typeof WEB_DESIGNS)[number];
 type ColorScheme    = (typeof COLOR_SCHEMES)[number];
+type Provider       = (typeof PROVIDERS)[number];
 
 /** What a project's header selects. Every field has a default, so the template can rely on all of them. */
 export interface ProjectOptions {
@@ -51,9 +53,14 @@ export interface ProjectOptions {
 	/** Installed tools worth mentioning for this project, e.g. "ffmpeg", listed among the standard ones. */
 	tools_extra: string[];
 	/**
+	 * The companies whose models AGENTS.md may tell agents to send the repository's code to; never empty. Only their
+	 * reviewers review its commits, and without "openai", AGENTS.md doesn't suggest asking Astra.
+	 */
+	providers: Provider[];
+	/**
 	 * Optional reviewers that the `review-commits` commands in "Code review after each commit" add, with an
 	 * `--extra REVIEWER` each, e.g. "gpt-6.3-astra:general". review-commits, not this parser, checks that each is the
-	 * word of a reviewer.
+	 * word of a reviewer. A reviewer whose provider isn't in `providers` stays out.
 	 */
 	reviewers_extra: string[];
 }
@@ -73,6 +80,7 @@ export const DEFAULT_OPTIONS: Readonly<ProjectOptions> = {
 	color_scheme:    "both",
 	sandbox_note:    "",
 	tools_extra:     [],
+	providers:       [...PROVIDERS],
 	reviewers_extra: [],
 };
 
@@ -184,6 +192,12 @@ export function parse_options(toml: string): ProjectOptions {
 				break;
 			case "tools_extra":
 				options.tools_extra = expect_line_list(key, value);
+				break;
+			case "providers":
+				options.providers = expect_list_of(key, value, PROVIDERS);
+				if (options.providers.length === 0) {
+					throw new OptionsError("`providers` must name at least one provider");
+				}
 				break;
 			case "reviewers_extra":
 				options.reviewers_extra = expect_shell_word_list(key, value);
