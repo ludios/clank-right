@@ -98,7 +98,7 @@ If you can't fetch something, use google-chrome or curl_chrome152 on this machin
 
 Write like a person who knows classic style i.e. _Clear and Simple as the Truth_; English must be maximally unambiguous, even if it becomes longer. Think as a reader, and read the text every possible way. For example, never write "cannot change a hash once set" instead of "cannot change a hash (if already set)".
 
-!! Important !! Don't negate a verb by putting "no" on its object. Very bad: "Make no piece picker when ...", "needs no lock"; instead: "Don't make a piece picker when ...", "doesn't need a lock". Other uses of "no" are fine, e.g. "no other prop can replace it", "there are no tasks", "has no effect", "no longer".
+!! Important !! Don't negate a verb by putting "no" on its object. Very bad: "Make no piece picker when ...", "needs no lock"; instead: "Don't make a piece picker when ...", "doesn't need a lock". But "has no ..." is fine, and so is any "no" that isn't on the object of a verb, e.g. "no other prop can replace it", "there are no tasks", "no longer".
 
 If you're Claude, you can also ask Astra to rewrite stuff, with the `codex exec` command shown earlier in this file.
 
