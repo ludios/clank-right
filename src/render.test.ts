@@ -152,7 +152,7 @@ describe("render", () => {
 		expect(text).not.toMatch(/Astra|codex exec/);
 		expect(await render_with({ providers: ["anthropic", "google"] }, { in_code_review: true })).not.toContain("Astra");
 		expect(text).toContain("# Avoid consuming tokens in excess\n\nUse `rg` in various ways until you know you need the rest of the file.\n\n# The user isn't always right\n");
-		expect(text).toContain("\"needs no\", etc.\n\n# Code conventions\n");
+		expect(text).toContain("\"has no effect\", \"no longer\".\n\n# Code conventions\n");
 	});
 
 	it("renders the web design variants", async () => {
