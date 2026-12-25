@@ -47,10 +47,11 @@ Without `DIR`s, `check` and `update` go through every repository listed in
 `review-copy` prints the `AGENTS.md` committed at `DIR`'s `HEAD` as the
 template renders it for agents that review commits: without the instructions
 about keeping notes, migrating memories, asking Astra, saving tokens,
-committing alongside other sessions and getting commits reviewed. It exits
-with status 1 if that `AGENTS.md` isn't what the template makes of it (for
-example, if the template has changed since the last `update`), since the copy
-could then have different rules than the committed file.
+choosing between designs, committing alongside other sessions and getting
+commits reviewed. It exits with status 1 if that `AGENTS.md` isn't what the
+template makes of it (for example, if the template has changed since the last
+`update`), since the copy could then have different rules than the committed
+file.
 
 `providers` prints the option `providers` of `DIR`'s `AGENTS.md` (see
 [Options](#options)), for `review-commits`.
@@ -237,6 +238,14 @@ for the skill's description until an agent loads the skill. To install the
 skill, run this in this directory:
 
 	mkdir -p ~/.claude/skills && ln -sfn "$PWD/skills/rejoin" ~/.claude/skills/rejoin
+
+## Choosing between designs
+
+The template tells agents to follow the skill `think-and-decide` before they
+ask the user to choose between designs. The skill is a repository of its own,
+which must be at `~/code/skills/think-and-decide` on every machine that agents
+run on; its README says how to install it. Agents that don't load Claude Code
+skills, such as codex, read its `SKILL.md` at that path.
 
 ## Changing the template
 
