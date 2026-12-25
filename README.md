@@ -85,11 +85,11 @@ whose remaining lines are the repository's options, in TOML. Everything after
 the header is H1 sections. Sections whose heading the template emits are
 regenerated from the template, and sections whose heading it used to emit are
 dropped, so a repository can't use either kind of heading for a section of its
-own. Any other section is the repository's own and is kept verbatim, in order,
-between "Thoughts for when there is programming involved" and "Using git
-safely". (`check` and `update` tell you when a template-owned section is about
-to disappear because the options no longer produce it, or because the template
-renamed or removed it.)
+own (except `# Web design`, with `web_design = "custom"`). Any other section is
+the repository's own and is kept verbatim, in order, between "Thoughts for when
+there is programming involved" and "Using git safely". (`check` and `update`
+tell you when a template-owned section is about to disappear because the
+options no longer produce it, or because the template renamed or removed it.)
 
 What to run before committing is the repository's own too: a section of its
 own, conventionally `# Before committing` and placed last, so that it reads
