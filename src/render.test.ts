@@ -223,7 +223,7 @@ describe("render", () => {
 		const astra = "\n\nIf you're Claude, you can also ask Astra to rewrite stuff, with the `codex exec` command shown earlier in this file.";
 		expect(full).toContain(astra);
 		const expected = split_sections(split_header(full)!.body).sections.filter((section) => !making_changes.has(section.heading));
-		const subagents_and_astra = /\n\n[^\n]*subagents[^]*misaligned[^\n]*$/;
+		const subagents_and_astra = /\n\n[^\n]*subagents[^\n]*\n\nIf you're Claude and are spending[^]*misaligned[^\n]*$/;
 		const environment = expected.find((section) => section.heading === "Environment")!;
 		expect(environment.body).toMatch(subagents_and_astra);
 		environment.body = environment.body.replace(subagents_and_astra, "");
