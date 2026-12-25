@@ -241,11 +241,10 @@ skill, run this in this directory:
 
 ## Choosing between designs
 
-The template tells agents to follow the skill `think-and-decide` before they
-ask the user to choose between designs. The skill is a repository of its own,
-which must be at `~/code/skills/think-and-decide` on every machine that agents
-run on; its README says how to install it. Agents that don't load Claude Code
-skills, such as codex, read its `SKILL.md` at that path.
+The template tells agents to use the skill `think-and-decide` before they ask
+the user a design question. The skill is
+[a repository of its own](https://github.com/ludios/think-and-decide), and its
+README says how to install it.
 
 ## Changing the template
 

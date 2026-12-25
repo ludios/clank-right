@@ -125,7 +125,7 @@ describe("render", () => {
 
 	it("adds the DDL paragraph for SQL", async () => {
 		const text = await render_with({ languages: ["sql"] });
-		expect(text).toContain("before asking the question.\n\nBefore creating or changing any PostgreSQL DDL");
+		expect(text).toContain("`think-and-decide` skill.\n\nBefore creating or changing any PostgreSQL DDL");
 	});
 
 	it("puts the sandbox note in the hostname bullet and extra tools after uv", async () => {
@@ -204,7 +204,7 @@ describe("render", () => {
 	it("places project sections between Thoughts for when there is programming involved and Using git safely, verbatim", async () => {
 		const sections = [{ heading: "Project map", body: "- a/\n- b/" }, { heading: "The app", body: "Text.\n\n\n\n```\n\n\n# code\n```" }];
 		const text = await render_with({}, { project_sections: sections });
-		expect(text).toContain("before asking the question.\n\n# Project map\n\n- a/\n- b/\n\n# The app\n\nText.\n\n\n\n```\n\n\n# code\n```\n\n# Using git safely\n");
+		expect(text).toContain("`think-and-decide` skill.\n\n# Project map\n\n- a/\n- b/\n\n# The app\n\nText.\n\n\n\n```\n\n\n# code\n```\n\n# Using git safely\n");
 	});
 
 	it("carries the options text through verbatim, blank lines included", async () => {
@@ -229,7 +229,7 @@ describe("render", () => {
 		const thinking = expected.find((section) => section.heading === "Thinking and notes")!;
 		expect(thinking.body).toMatch(notes);
 		thinking.body = thinking.body.replace(notes, "");
-		const designs = /\n\nWhen there are multiple good ways to implement something, .*/;
+		const designs = /\n\nAskUserQuestion: .*`think-and-decide`.*/;
 		const thoughts = expected.find((section) => section.heading === "Thoughts for when there is programming involved")!;
 		expect(thoughts.body).toMatch(designs);
 		thoughts.body = thoughts.body.replace(designs, "");
