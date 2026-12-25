@@ -160,22 +160,6 @@ Sometimes a program can log or assert to generate interesting observations which
 
 AskUserQuestion: if not requesting permission or what the user saw or did, try to first resolve the decision yourself using the `think-and-decide` skill.
 
-# Avoid consuming tokens in excess
-
-Use `rg` in various ways until you know you need the rest of the file.
-
-Spending tokens is fine where there's some obvious way to parallelize work without reducing quality: go wild with subagents.
-
-If you're Claude and are spending a lot of time in hairy / complex code, ask Astra for help, with `run_in_background` (Astra can take several minutes):
-
-	codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="xhigh" -s read-only - 2> LOG_FILE <<'EOF'
-	PROMPT
-	EOF
-
-Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
-
-Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
-
 # Before committing
 
 At the workspace root:
