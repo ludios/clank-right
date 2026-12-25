@@ -380,6 +380,13 @@ main() {
 		die "this is bash $BASH_VERSION, but review-commits needs bash 5.3 or later, whose \`wait -n\` returns every reviewer that has exited"
 	fi
 
+	if ! command -v bwrap > /dev/null; then
+		die "bwrap is not on PATH; install bubblewrap (pkgs.bubblewrap on NixOS), which runs each reviewer in a sandbox"
+	fi
+	if ! command -v jq > /dev/null; then
+		die "jq is not on PATH; review-commits needs it to build the settings that it gives claude and agy, to find the files that claude's settings name, and to read what agy prints"
+	fi
+
 	# The reviewers that --extra names, in order. An empty REVIEWER is
 	# refused: it names no reviewer, and bash refuses an empty string as a key.
 	local -a extras=()
@@ -416,12 +423,6 @@ main() {
 		prompt_target="commit $last (HEAD)"
 	fi
 
-	if ! command -v bwrap > /dev/null; then
-		die "bwrap is not on PATH; install bubblewrap (pkgs.bubblewrap on NixOS), which runs each reviewer in a sandbox"
-	fi
-	if ! command -v jq > /dev/null; then
-		die "jq is not on PATH; review-commits needs it to build the settings that it gives claude and agy, to find the files that claude's settings name, and to read what agy prints"
-	fi
 	# claude ignores a cap that isn't one of its levels, and a cap of xhigh or
 	# max would leave the fallback model at the xhigh of --effort
 	if [[ ! $claude_fallback_effort =~ ^(low|medium|high)$ ]]; then

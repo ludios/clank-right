@@ -564,13 +564,10 @@ describe("review-commits", () => {
 	});
 
 	it("refuses to run with status 2, starting no reviewer, when bwrap is not on PATH", async () => {
-		// A PATH with only bash and git, which review-commits needs before it looks for bwrap
-		const bare_bin = join(root, "bare-bin");
-		await mkdir(bare_bin);
-		for (const name of ["bash", "git"]) {
-			await symlink(execFileSync("bash", ["-c", 'command -v "$0"', name], { encoding: "utf8" }).trim(), join(bare_bin, name));
-		}
-		const result = spawnSync(SCRIPT, ["HEAD"], { cwd: repo, encoding: "utf8", env: { ...script_env(), PATH: bare_bin }, timeout: 3_000 });
+		const empty_bin = join(root, "empty-bin");
+		await mkdir(empty_bin);
+		const bash = execFileSync("bash", ["-c", "echo \"$BASH\""], { encoding: "utf8" }).trim();
+		const result = spawnSync(bash, [SCRIPT, "HEAD"], { cwd: repo, encoding: "utf8", env: { ...script_env(), PATH: empty_bin }, timeout: 3_000 });
 		expect(result.status).toBe(2);
 		expect(result.stderr).toContain("bwrap is not on PATH");
 		expect(await readdir(calls)).toEqual([]);
