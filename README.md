@@ -54,7 +54,8 @@ template makes of it (for example, if the template has changed since the last
 file.
 
 `providers` prints the option `providers` of `DIR`'s `AGENTS.md` (see
-[Options](#options)), for `review-commits`.
+[Options](#options)), for `review-commits` and for the script `ask-models` of the
+skill `think-and-decide`.
 
 ## What a managed AGENTS.md looks like
 
@@ -109,7 +110,7 @@ Every option has a default, so an empty header is valid.
 | `color_scheme` | `"both"`     | `"light"`, `"dark"`, or `"both"`, for the `"2010"` web design.                                       |
 | `sandbox_note` | `""`         | Appended to the sandbox hostname bullet, e.g. `"you're unable to hit production"`.                   |
 | `tools_extra`  | `[]`         | Installed tools worth mentioning, e.g. `["ffmpeg"]`; listed after `uv`.                              |
-| `providers`    | `["anthropic", "openai", "google"]` | The companies whose reviewers may review the repository's commits, at least one. For example, `["anthropic", "openai"]` leaves out the Gemini review. `review-commits` reads this from the `AGENTS.md` in the working tree, so a change to it works at once, even before `clank-right update`. Without `"openai"`, `AGENTS.md` doesn't suggest asking Astra either. |
+| `providers`    | `["anthropic", "openai", "google"]` | The companies whose reviewers may review the repository's commits, at least one. For example, `["anthropic", "openai"]` leaves out the Gemini review. `review-commits` reads this from the `AGENTS.md` in the working tree, so a change to it works at once, even before `clank-right update`. Without `"openai"`, `AGENTS.md` doesn't suggest asking Astra either. The skill `think-and-decide` sends its questions, which can quote the repository's code, only to these companies too. |
 | `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there, or whose provider isn't in `providers`, changes nothing. |
 
 Facts that change over time (model names, the installed tools, the

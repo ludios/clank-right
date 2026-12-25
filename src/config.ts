@@ -54,7 +54,8 @@ export interface ProjectOptions {
 	tools_extra: string[];
 	/**
 	 * The companies whose reviewers may review the repository's commits; never empty. review-commits reads them through
-	 * `clank-right providers`. Without "openai", AGENTS.md doesn't suggest asking Astra either.
+	 * `clank-right providers`, and so does the skill think-and-decide, which sends its questions only to these companies.
+	 * Without "openai", AGENTS.md doesn't suggest asking Astra either.
 	 */
 	providers: Provider[];
 	/**

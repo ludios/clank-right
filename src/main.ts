@@ -39,7 +39,7 @@ review-copy  Print the ${AGENTS_MD} committed at DIR's HEAD as the template rend
              instructions for making changes, as its header says. Exits 1 if
              that ${AGENTS_MD} is missing, or isn't what the template makes of it.
 providers    Print the \`providers\` option of DIR's ${AGENTS_MD}, one per line, for
-             review-commits. Exits 1 if that ${AGENTS_MD} doesn't have a valid header.
+             review-commits and the skill think-and-decide. Exits 1 if that ${AGENTS_MD} doesn't have a valid header.
 
 For check and update, DIR defaults to every repository listed in
 ${tilde(PROJECTS_FILE)}.
