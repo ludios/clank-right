@@ -160,7 +160,7 @@ Try writing a function in different ways and see which version is better.
 
 Sometimes a program can log or assert to generate interesting observations which feed into further development of the program. We do our own science on the outputs later to improve the program.
 
-When there are multiple good ways to implement something, especially involving state or the definition of a type: before asking the user, follow the `think-and-decide` skill (~/code/skills/think-and-decide/SKILL.md), which helps you find a simpler design, and says when to consult other models and when to decide by yourself. If the choice is still open after that, please ask the user. User loves AskUserQuestion, but please explain the problem correctly in the regular session before asking the question.
+AskUserQuestion: if not requesting permission or what the user saw or did, try to first resolve the decision yourself using the `think-and-decide` skill.
 
 # Before committing
 
