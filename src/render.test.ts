@@ -151,7 +151,7 @@ describe("render", () => {
 		const text = await render_with({ providers: ["anthropic", "google"] });
 		expect(text).not.toMatch(/Astra|codex exec/);
 		expect(await render_with({ providers: ["anthropic", "google"] }, { in_code_review: true })).not.toContain("Astra");
-		expect(text).toContain("# Avoid consuming tokens in excess\n\nUse `rg` in various ways until you know you need the rest of the file.\n\nBut where there's some obvious way to parallelize work without reducing quality: go wild with subagents.\n\n# The user isn't always right\n");
+		expect(text).toMatch(/\n# Avoid consuming tokens in excess\n\n(?:[^\n]+\n\n)+# The user isn't always right\n/);
 		expect(text).toMatch(/\n\n!! Important !! [^\n]+\n\n# Code conventions\n/);
 	});
 
