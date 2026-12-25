@@ -217,7 +217,7 @@ describe("render", () => {
 		const input: Partial<RenderInput> = { project_sections: [{ heading: "Before committing", body: "\tpnpm test" }] };
 		const full = await render_with({}, input);
 		const review = await render_with({}, { ...input, in_code_review: true });
-		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about keeping notes, migrating memories, asking Astra, saving tokens, choosing between designs, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
+		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about keeping notes, migrating memories, asking Astra, saving tokens, starting subagents, choosing between designs, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
 		expect(review).not.toContain("Using git safely");
 		const making_changes = new Set(["Avoid consuming tokens in excess", "Using git safely", "Code review after each commit"]);
 		const astra = "\n\nIf you're Claude, you can also ask Astra to rewrite stuff, with the `codex exec` command shown earlier in this file.";
