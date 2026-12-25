@@ -83,11 +83,13 @@ skill `think-and-decide`.
 The header is an HTML comment whose leading `#` lines belong to the tool and
 whose remaining lines are the repository's options, in TOML. Everything after
 the header is H1 sections. Sections whose heading the template emits are
-regenerated from the template; any other section is the repository's own and
-is kept verbatim, in order, between "Thoughts for when there is programming
-involved" and "Using git safely". (`check` and `update` tell you when a
-template-owned section is about to disappear because the options no longer
-produce it, or because the template renamed it.)
+regenerated from the template, and sections whose heading it used to emit are
+dropped, so a repository can't use either kind of heading for a section of its
+own. Any other section is the repository's own and is kept verbatim, in order,
+between "Thoughts for when there is programming involved" and "Using git
+safely". (`check` and `update` tell you when a template-owned section is about
+to disappear because the options no longer produce it, or because the template
+renamed or removed it.)
 
 What to run before committing is the repository's own too: a section of its
 own, conventionally `# Before committing` and placed last, so that it reads
@@ -255,9 +257,10 @@ to paste. Then `clank-right check --diff` shows what changes where, and
 `clank-right update` commits it everywhere.
 
 To rename or remove a heading that the template emits, add the old name to
-`FORMER_TEMPLATE_HEADINGS` in `src/render.ts`. Otherwise every file still under
-the old heading keeps that section as its own, next to the same text under the
-new one.
+`FORMER_TEMPLATE_HEADINGS` in `src/render.ts` before you run `clank-right
+update`. Otherwise `update` keeps the old section in every file that has it, as
+if it were that repository's own, even if the template now has the same text
+under another heading.
 
 ## Development
 
