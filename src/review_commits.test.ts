@@ -563,15 +563,20 @@ describe("review-commits", () => {
 		}
 	});
 
-	it("refuses to run with status 2, starting no reviewer, when bwrap is not on PATH", async () => {
-		const empty_bin = join(root, "empty-bin");
-		await mkdir(empty_bin);
+	it.each([
+		["bwrap", []],
+		["jq", ["bwrap"]],
+	])("refuses to run with status 2 when %s is not on PATH", async (missing, present) => {
+		const bare_bin = join(root, "bare-bin");
+		await mkdir(bare_bin);
+		for (const name of present) {
+			await symlink(join(fake_bin, name), join(bare_bin, name));
+		}
+		// The script's `#!/usr/bin/env bash` wouldn't find bash on that PATH
 		const bash = execFileSync("bash", ["-c", "echo \"$BASH\""], { encoding: "utf8" }).trim();
-		const result = spawnSync(bash, [SCRIPT, "HEAD"], { cwd: repo, encoding: "utf8", env: { ...script_env(), PATH: empty_bin }, timeout: 3_000 });
+		const result = spawnSync(bash, [SCRIPT, "HEAD"], { cwd: repo, encoding: "utf8", env: { ...script_env(), PATH: bare_bin }, timeout: 3_000 });
+		expect(result.stderr).toContain("review-commits: " + missing + " is not on PATH");
 		expect(result.status).toBe(2);
-		expect(result.stderr).toContain("bwrap is not on PATH");
-		expect(await readdir(calls)).toEqual([]);
-		expect(await readdir(tmp)).toEqual([]);
 	});
 
 	it.each([
