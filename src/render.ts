@@ -43,6 +43,7 @@ const FORMER_TEMPLATE_HEADINGS: ReadonlySet<string> = new Set([
 	"After making changes",
 	"Tracking AI authorship",
 	"Committing",
+	"Avoid consuming tokens in excess",
 ]);
 
 /**

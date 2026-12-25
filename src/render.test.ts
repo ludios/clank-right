@@ -151,7 +151,7 @@ describe("render", () => {
 		const text = await render_with({ providers: ["anthropic", "google"] });
 		expect(text).not.toMatch(/Astra|codex exec/);
 		expect(await render_with({ providers: ["anthropic", "google"] }, { in_code_review: true })).not.toContain("Astra");
-		expect(text).toMatch(/\n# Avoid consuming tokens in excess\n\n(?:[^\n]+\n\n)+# The user isn't always right\n/);
+		expect(text).toMatch(/\n\n[^\n]*subagents[^\n]*\n\n# The user isn't always right\n/);
 		expect(text).toMatch(/\n\n!! Important !! [^\n]+\n\n# Code conventions\n/);
 	});
 
@@ -217,12 +217,16 @@ describe("render", () => {
 		const input: Partial<RenderInput> = { project_sections: [{ heading: "Before committing", body: "\tpnpm test" }] };
 		const full = await render_with({}, input);
 		const review = await render_with({}, { ...input, in_code_review: true });
-		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about keeping notes, migrating memories, asking Astra, saving tokens, starting subagents, choosing between designs, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
+		expect(review).toContain("templates/AGENTS.md.vto.\n# This copy is for an agent that reviews commits, so it leaves out the instructions about keeping notes, migrating memories, asking Astra, starting subagents, choosing between designs, committing alongside other sessions and getting commits reviewed, and it gives the commit template as a rule for commit messages. `git show HEAD:AGENTS.md` shows the whole file as committed.\n-->\n\n# Before starting\n");
 		expect(review).not.toContain("Using git safely");
-		const making_changes = new Set(["Avoid consuming tokens in excess", "Using git safely", "Code review after each commit"]);
+		const making_changes = new Set(["Using git safely", "Code review after each commit"]);
 		const astra = "\n\nIf you're Claude, you can also ask Astra to rewrite stuff, with the `codex exec` command shown earlier in this file.";
 		expect(full).toContain(astra);
 		const expected = split_sections(split_header(full)!.body).sections.filter((section) => !making_changes.has(section.heading));
+		const subagents_and_astra = /\n\n[^\n]*subagents[^]*misaligned[^\n]*$/;
+		const environment = expected.find((section) => section.heading === "Environment")!;
+		expect(environment.body).toMatch(subagents_and_astra);
+		environment.body = environment.body.replace(subagents_and_astra, "");
 		const english = expected.find((section) => section.heading === "English")!;
 		english.body = english.body.replace(astra, "");
 		const notes = /\n- Instead of memories, [^]*?(?=\n\n)/;
