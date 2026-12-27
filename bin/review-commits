@@ -4,8 +4,9 @@
 #
 # Gets COMMIT, or the commits after BASE up to and including LAST, reviewed by
 # every reviewer below at xhigh reasoning (but claude_fallback_model at
-# claude_fallback_effort), all at once (but codex_refusal_model once OpenAI has
-# refused a codex reviewer's review), in a `git clone --shared` of the
+# claude_fallback_effort, and an agy reviewer at the effort in its MODEL), all at
+# once (but codex_refusal_model only after OpenAI has refused a codex reviewer's
+# review), in a `git clone --shared` of the
 # current repository with COMMIT (or LAST) checked out; except that each
 # reviewer of optional_reviewers below reviews only if an --extra names it,
 # with its word in codex_reviewers, claude_reviewers or agy_reviewers, e.g.
