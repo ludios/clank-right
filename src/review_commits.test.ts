@@ -312,8 +312,7 @@ describe("review-commits", () => {
 		}
 		for (const [reviewer, model, focus] of CODEX_TRIPLES) {
 			const call = await call_of(reviewer);
-			expect(call).toContain("arg exec\n");
-			expect(call).toContain("arg model=" + model + "\narg -c\narg model_reasoning_effort=xhigh\narg -\n");
+			expect(call).toContain("arg exec\narg -c\narg daybreak=false\narg -c\narg model=" + model + "\narg -c\narg model_reasoning_effort=xhigh\narg -\n");
 			expect(call).toContain("stdin " + tmp + "/review-commits.");
 			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--tmpfs\nsandbox " + tmp, "--dir\nsandbox " + home + "/.codex", "--ro-bind\nsandbox " + repo + "/.git/objects"]) {
 				expect(call).toContain("sandbox " + option + "\n");

@@ -556,7 +556,9 @@ main() {
 		print_prompt "$focus" "$prompt_target" "$prompts" > "$tmp/$dir.prompt"
 		# start_codex adds to the log, which may be there from an earlier run
 		: > "$reviews/$dir/$name.log"
-		start_codex "$model" "$tmp/$dir.prompt" "$reviews/$dir/$name"
+		# With `daybreak = true` in codex's config.toml, codex would refuse to
+		# start with a model for which the account has no Daybreak
+		start_codex "$model" "$tmp/$dir.prompt" "$reviews/$dir/$name" -c daybreak=false
 		index_of[$!]=${#pending[@]}
 		refusable[${#pending[@]}]=$tmp/$dir.prompt
 		pending+=("$reviewer")
