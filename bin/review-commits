@@ -625,6 +625,7 @@ main() {
 			start_codex "$codex_refusal_model" "${refusable[$i]}" "$file" -c daybreak=true
 			index_of[$!]=$i
 			unset "refusable[$i]"
+			pending[$i]="$reviewer, by $codex_refusal_model"
 			echo
 			echo "review-commits: OpenAI refused the review by $reviewer as a possible cybersecurity risk, so $codex_refusal_model reviews in its place, with Daybreak on"
 			continue

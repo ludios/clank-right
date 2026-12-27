@@ -504,8 +504,8 @@ describe("review-commits", () => {
 		expect(result.status).toBe(status);
 		const notice = "\nreview-commits: OpenAI refused the review by " + refused + " as a possible cybersecurity risk, so " + CODEX_REFUSAL_MODEL + " reviews in its place, with Daybreak on\n";
 		expect(result.stdout.split(notice).length).toBe(2);
-		expect(result.stdout.split("\n=== " + refused + " (exit status ").length).toBe(2);
-		expect(result.stdout).toContain("\n=== " + refused + " (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
+		expect(result.stdout.split("\n=== " + refused).length).toBe(2);
+		expect(result.stdout).toContain("\n=== " + refused + ", by " + CODEX_REFUSAL_MODEL + " (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
 		for (const reviewer of REVIEWERS) {
 			expect(result.stdout).toContain("review by " + reviewer + "\n");
 		}
