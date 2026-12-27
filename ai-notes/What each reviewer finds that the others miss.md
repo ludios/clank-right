@@ -1,6 +1,6 @@
 # What each reviewer finds that the others miss
 
-Measured on 2026-12-27, to decide whether Gemini 4 Neon is worth paying for. The sample is 30 runs of `review-commits` from 23 to 26 December 2026 in which all six default reviewers finished. Six Claude agents, who mostly couldn't tell which reviewer was which, matched the findings with each other and with the later commits of the session that got the reviews. Those sessions made 618 fixes in response to findings; 114 of them fixed bugs.
+Measured on 2026-12-27, to decide whether Gemini 4 Neon is worth paying for. The sample is 30 runs of `review-commits` from 23 to 26 December 2026 in which all six reviewers that were then the default finished. Six Claude agents, who mostly couldn't tell which reviewer was which, matched the findings with each other and with the later commits of the session that got the reviews. Those sessions made 618 fixes in response to findings; 114 of them fixed bugs.
 
 | Reviewer | Fixed bugs it reported | Fixed bugs only it reported | All fixes only it reported |
 | --- | --- | --- | --- |
