@@ -75,6 +75,7 @@ A(DEFAULT_WORD !== undefined, "some reviewer must review without an --extra");
 const EVERY_EXTRA = OPTIONAL_WORDS.flatMap((word) => ["--extra", word]);
 const CLAUDE_FALLBACK_MODEL = value_in(SCRIPT_TEXT, "claude_fallback_model");
 const CLAUDE_FALLBACK_EFFORT = value_in(SCRIPT_TEXT, "claude_fallback_effort");
+const CODEX_REFUSAL_MODEL = value_in(SCRIPT_TEXT, "codex_refusal_model");
 
 /**
  * Stands in for `codex`, `claude` and `agy`. Takes its reviewer's WORD from the
@@ -88,7 +89,9 @@ const CLAUDE_FALLBACK_EFFORT = value_in(SCRIPT_TEXT, "claude_fallback_effort");
  * prints the review in the JSON of its --output-format json, or if
  * $FAKE_AGY_STDOUT is set (even to nothing), prints that instead. If
  * $FAKE_HOLDS is set and the file $FAKE_HOLDS/WORD exists, it then waits until
- * that file is gone. It exits with status 1 if its WORD is $FAKE_FAIL.
+ * that file is gone. It exits with status 1 if its WORD is $FAKE_FAIL. If its
+ * WORD is $FAKE_REFUSED and its arguments don't turn Daybreak on, it fails as
+ * codex does when OpenAI refuses to go on, instead of printing a review.
  */
 const FAKE_REVIEWER = `#!/usr/bin/env bash
 reviewer=$(basename "$(dirname "$(readlink /proc/$$/fd/2)")")
@@ -113,6 +116,10 @@ fi
 } > "$CALLS/.$reviewer"
 mv "$CALLS/.$reviewer" "$CALLS/$reviewer"
 echo "transcript of $reviewer" >&2
+if [[ $reviewer == "$FAKE_REFUSED" && " $* " != *" daybreak=true "* ]]; then
+	printf '%s\\n' "ERROR: This content was flagged for possible cybersecurity risk. If" "tokens used" "1,234" >&2
+	exit 1
+fi
 if [[ \${0##*/} == agy ]]; then
 	envelope='{"status": "SUCCESS", "response": "review by '$reviewer'"}'
 	echo "\${FAKE_AGY_STDOUT-$envelope}"
@@ -237,7 +244,7 @@ afterEach(async () => {
 });
 
 /**
- * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL (a reviewer's word), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_STDOUT (what each fake `agy` prints, instead of a review).
+ * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL and FAKE_REFUSED (a reviewer's word each), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_STDOUT (what each fake `agy` prints, instead of a review).
  * @returns The environment for review-commits, with the fake reviewers on PATH.
  */
 function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -479,6 +486,34 @@ describe("review-commits", () => {
 		for (const reviewer of REVIEWERS) {
 			expect(result.stdout).toContain("review by " + reviewer + "\n");
 		}
+		expect(await readdir(tmp)).toEqual([]);
+	});
+
+	it.each([
+		["reviews", "", 0],
+		["fails, without starting it again", CODEX_WORDS.at(-1)!, 1],
+	])("has codex_refusal_model review with Daybreak on where OpenAI refused a codex reviewer's review, and prints that review when that model %s", async (_, failing, status) => {
+		const refused = CODEX_WORDS.at(-1)!;
+		const commit = await git(repo, "rev-parse", "HEAD");
+		const path = review_path(refused, commit);
+		// The log of an earlier run, which this run replaces
+		await mkdir(join(path, ".."), { recursive: true });
+		await writeFile(path + ".log", "earlier\n");
+		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing, { FAKE_REFUSED: refused });
+		expect(result.stderr).toBe("");
+		expect(result.status).toBe(status);
+		const notice = "\nreview-commits: OpenAI refused the review by " + refused + " as a possible cybersecurity risk, so " + CODEX_REFUSAL_MODEL + " reviews in its place, with Daybreak on\n";
+		expect(result.stdout.split(notice).length).toBe(2);
+		expect(result.stdout.split("\n=== " + refused + " (exit status ").length).toBe(2);
+		expect(result.stdout).toContain("\n=== " + refused + " (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
+		for (const reviewer of REVIEWERS) {
+			expect(result.stdout).toContain("review by " + reviewer + "\n");
+		}
+		const call = await call_of(refused);
+		expect(call).toContain("arg exec\narg -c\narg daybreak=true\narg -c\narg model=" + CODEX_REFUSAL_MODEL + "\n");
+		expect(call).toContain("stdin text:\nYou are reviewing code changes made by another engineer: commit " + commit + " (HEAD) in this repository.");
+		const transcript = "transcript of " + refused + "\n";
+		expect(await readFile(path + ".log", "utf8")).toBe(transcript + "ERROR: This content was flagged for possible cybersecurity risk. If\ntokens used\n1,234\n" + transcript);
 		expect(await readdir(tmp)).toEqual([]);
 	});
 

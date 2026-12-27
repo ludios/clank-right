@@ -4,7 +4,8 @@
 #
 # Gets COMMIT, or the commits after BASE up to and including LAST, reviewed by
 # every reviewer below at xhigh reasoning (but claude_fallback_model at
-# claude_fallback_effort), all at once, in a `git clone --shared` of the
+# claude_fallback_effort), all at once (but codex_refusal_model once OpenAI has
+# refused a codex reviewer's review), in a `git clone --shared` of the
 # current repository with COMMIT (or LAST) checked out; except that each
 # reviewer of optional_reviewers below reviews only if an --extra names it,
 # with its word in codex_reviewers, claude_reviewers or agy_reviewers, e.g.
@@ -53,6 +54,14 @@ agy_reviewers=(gemini-4-neon-high:general)
 # word above. Astra is here because, in November 2026, the reviews of an
 # earlier Astra, gpt-6-astra, were taking about 65% of our Codex usage.
 optional_reviewers=(gpt-6.3-astra:general)
+# Reviews in place of a codex reviewer's model where OpenAI refused to go on with
+# the review because of a "possible cybersecurity risk", with the same prompt but
+# with Codex's Daybreak on, which makes OpenAI refuse less. Daybreak needs
+# OpenAI's approval of the account that codex is logged into, and an approval for
+# Daybreak Blue covers this model but not gpt-6.2-sol (`codex debug models` shows
+# a `daybreak_availability` for each model). Its review is saved under the
+# reviewer's word.
+codex_refusal_model=gpt-6-sol
 # Reviews in place of a Claude reviewer's model where that model is not
 # available to the logged-in account (e.g. an account without Mythos) or keeps
 # being overloaded, but not where the account has hit that model's usage limit.
@@ -354,6 +363,21 @@ show_review_copy() {
 	git -C "$1" update-index --skip-worktree AGENTS.md
 }
 
+# Starts `codex exec` as model $1 in the background, in the sandbox of a codex
+# reviewer, with the prompt in the file $2, to write its review to the file $3
+# and add its stderr to $3.log. The arguments after $3 are more options for
+# `codex exec`. Sets `$!` to its PID. Uses main's `sandbox` and `codex_options`.
+start_codex() {
+	setsid "${sandbox[@]}" "${codex_options[@]}" codex exec "${@:4}" -c "model=$1" -c model_reasoning_effort=xhigh - < "$2" > "$3" 2>> "$3.log" &
+}
+
+# Succeeds if the codex whose stderr is in the file $1 ended because OpenAI
+# refused to go on. Codex prints that error last, before the count of the tokens
+# that it used; the lines above may quote the same words from the repository.
+codex_refused() {
+	tail -n 4 "$1" | grep -q '^ERROR: This content was flagged for possible cybersecurity risk'
+}
+
 # Stops every reviewer still running, together with the processes it started,
 # waits for them to exit, then deletes the clone.
 cleanup() {
@@ -521,15 +545,20 @@ main() {
 	# one's PID, the index of its word and file
 	local -a pending=() files=()
 	local -A index_of=()
+	# By the index of each codex reviewer in whose place codex_refusal_model may
+	# still review, the file of its prompt
+	local -A refusable=()
 	for reviewer in "${codex_reviewers[@]}"; do
 		model=${reviewer%%:*}
 		focus=${reviewer#*:}
 		dir=${reviewer//:/+}
 		mkdir -p "$reviews/$dir"
 		print_prompt "$focus" "$prompt_target" "$prompts" > "$tmp/$dir.prompt"
-		setsid "${sandbox[@]}" "${codex_options[@]}" codex exec -c "model=$model" -c model_reasoning_effort=xhigh - < "$tmp/$dir.prompt" \
-			> "$reviews/$dir/$name" 2> "$reviews/$dir/$name.log" &
+		# start_codex adds to the log, which may be there from an earlier run
+		: > "$reviews/$dir/$name.log"
+		start_codex "$model" "$tmp/$dir.prompt" "$reviews/$dir/$name"
 		index_of[$!]=${#pending[@]}
+		refusable[${#pending[@]}]=$tmp/$dir.prompt
 		pending+=("$reviewer")
 		files+=("$reviews/$dir/$name")
 	done
@@ -586,7 +615,16 @@ main() {
 		i=${index_of[$pid]}
 		reviewer=${pending[$i]}
 		file=${files[$i]}
-		unset "index_of[$pid]" "pending[$i]" "files[$i]"
+		unset "index_of[$pid]"
+		if (( status != 0 )) && [[ -n ${refusable[$i]-} ]] && codex_refused "$file.log"; then
+			start_codex "$codex_refusal_model" "${refusable[$i]}" "$file" -c daybreak=true
+			index_of[$!]=$i
+			unset "refusable[$i]"
+			echo
+			echo "review-commits: OpenAI refused the review by $reviewer as a possible cybersecurity risk, so $codex_refusal_model reviews in its place, with Daybreak on"
+			continue
+		fi
+		unset "pending[$i]" "files[$i]"
 		echo
 		echo "=== $reviewer (exit status $status): $file"
 		cat "$file"

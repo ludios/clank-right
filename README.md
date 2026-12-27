@@ -180,6 +180,13 @@ no findings." `common.md` asks for the JSON array of findings that
 Claude Code's built-in `/code-review` prints (`file`, `line`, `summary`,
 `failure_scenario`), so that the same finding is quick to match across all the
 reviews; if Claude Code changes that format, change `common.md` to match.
+OpenAI refuses some reviews as a "possible cybersecurity risk", most often those
+by gpt-6.2-sol. `codex_refusal_model` then does the review, with Codex's Daybreak
+on, and the review is saved under the reviewer's word. Daybreak has to be
+approved for the ChatGPT account that `codex` is logged into; without that
+approval, the reviewer fails. Don't set `daybreak = true` in
+`~/.codex/config.toml`: `codex exec` then fails with every model that the
+approval doesn't cover, and the models of `codex_reviewers` are such models.
 Where a Claude reviewer's model is not available to the account that `claude` is
 logged into, or keeps being overloaded, `claude_fallback_model` reviews in its
 place, and the review is saved under the reviewer's model. Where the account
