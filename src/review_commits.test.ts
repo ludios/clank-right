@@ -313,7 +313,6 @@ describe("review-commits", () => {
 		for (const [reviewer, model, focus] of CODEX_TRIPLES) {
 			const call = await call_of(reviewer);
 			expect(call).toContain("arg exec\narg --color\narg never\narg -c\narg daybreak=false\narg -c\narg model=" + model + "\narg -c\narg model_reasoning_effort=xhigh\narg -\n");
-			expect(call).toContain("stdin " + tmp + "/review-commits.");
 			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--tmpfs\nsandbox " + tmp, "--dir\nsandbox " + home + "/.codex", "--ro-bind\nsandbox " + repo + "/.git/objects"]) {
 				expect(call).toContain("sandbox " + option + "\n");
 			}
@@ -512,7 +511,10 @@ describe("review-commits", () => {
 		}
 		const call = await call_of(refused);
 		expect(call).toContain("arg exec\narg --color\narg never\narg -c\narg daybreak=true\narg -c\narg model=" + CODEX_REFUSAL_MODEL + "\n");
-		expect(call).toContain("stdin text:\nYou are reviewing code changes made by another engineer: commit " + commit + " (HEAD) in this repository.");
+		const prompt = call.slice(call.indexOf("stdin text:\n") + "stdin text:\n".length);
+		expect(prompt.startsWith("You are reviewing code changes made by another engineer: commit " + commit + " (HEAD) in this repository.")).toBe(true);
+		expect(prompt).toContain(await readFile(join(PROMPTS, CODEX_TRIPLES.at(-1)![2] + ".md"), "utf8"));
+		expect(prompt.endsWith(await readFile(join(PROMPTS, "common.md"), "utf8"))).toBe(true);
 		const transcript = "transcript of " + refused + "\n";
 		expect(await readFile(path + ".log", "utf8")).toBe(transcript + error + "\n" + transcript);
 		expect(await readdir(tmp)).toEqual([]);

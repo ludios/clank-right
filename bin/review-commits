@@ -364,11 +364,11 @@ show_review_copy() {
 }
 
 # Starts `codex exec` as model $1 in the background, in the sandbox of a codex
-# reviewer, with the prompt in the file $2, to write its review to the file $3
+# reviewer, with the prompt $2, to write its review to the file $3
 # and add its stderr to $3.log. The arguments after $3 are more options for
 # `codex exec`. Sets `$!` to its PID. Uses main's `sandbox` and `codex_options`.
 start_codex() {
-	setsid "${sandbox[@]}" "${codex_options[@]}" codex exec --color never "${@:4}" -c "model=$1" -c model_reasoning_effort=xhigh - < "$2" > "$3" 2>> "$3.log" &
+	setsid "${sandbox[@]}" "${codex_options[@]}" codex exec --color never "${@:4}" -c "model=$1" -c model_reasoning_effort=xhigh - <<< "$2" > "$3" 2>> "$3.log" &
 }
 
 # Succeeds if the codex whose stderr is in the file $1 ended because OpenAI
@@ -547,21 +547,23 @@ main() {
 	local -a pending=() files=()
 	local -A index_of=()
 	# By the index of each codex reviewer in whose place codex_refusal_model may
-	# still review, the file of its prompt
+	# still review, its prompt. It isn't in a file in $tmp, which every reviewer
+	# can write to
 	local -A refusable=()
+	local prompt
 	for reviewer in "${codex_reviewers[@]}"; do
 		model=${reviewer%%:*}
 		focus=${reviewer#*:}
 		dir=${reviewer//:/+}
 		mkdir -p "$reviews/$dir"
-		print_prompt "$focus" "$prompt_target" "$prompts" > "$tmp/$dir.prompt"
+		prompt=$(print_prompt "$focus" "$prompt_target" "$prompts")
 		# start_codex adds to the log, which may be there from an earlier run
 		: > "$reviews/$dir/$name.log"
 		# With `daybreak = true` in codex's config.toml, codex would refuse to
 		# start with a model for which the account has no Daybreak
-		start_codex "$model" "$tmp/$dir.prompt" "$reviews/$dir/$name" -c daybreak=false
+		start_codex "$model" "$prompt" "$reviews/$dir/$name" -c daybreak=false
 		index_of[$!]=${#pending[@]}
-		refusable[${#pending[@]}]=$tmp/$dir.prompt
+		refusable[${#pending[@]}]=$prompt
 		pending+=("$reviewer")
 		files+=("$reviews/$dir/$name")
 	done
