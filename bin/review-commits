@@ -626,7 +626,7 @@ main() {
 			start_codex "$codex_refusal_model" "${refusable[$i]}" "$file" -c daybreak=true
 			index_of[$!]=$i
 			unset "refusable[$i]"
-			pending[$i]="$reviewer, by $codex_refusal_model"
+			pending[$i]="$reviewer (by $codex_refusal_model)"
 			echo
 			echo "review-commits: $reviewer flagged cybersecurity, trying again with $codex_refusal_model -c daybreak"
 			continue

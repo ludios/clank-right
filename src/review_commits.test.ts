@@ -505,7 +505,7 @@ describe("review-commits", () => {
 		const notice = "\nreview-commits: " + refused + " flagged cybersecurity, trying again with " + CODEX_REFUSAL_MODEL + " -c daybreak\n";
 		expect(result.stdout.split(notice).length).toBe(2);
 		expect(result.stdout.split("\n=== " + refused).length).toBe(2);
-		expect(result.stdout).toContain("\n=== " + refused + ", by " + CODEX_REFUSAL_MODEL + " (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
+		expect(result.stdout).toContain("\n=== " + refused + " (by " + CODEX_REFUSAL_MODEL + ") (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
 		for (const reviewer of REVIEWERS) {
 			expect(result.stdout).toContain("review by " + reviewer + "\n");
 		}
