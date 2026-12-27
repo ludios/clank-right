@@ -628,7 +628,7 @@ main() {
 			unset "refusable[$i]"
 			pending[$i]="$reviewer (by $codex_refusal_model)"
 			echo
-			echo "review-commits: $reviewer flagged cybersecurity, trying again with $codex_refusal_model -c daybreak"
+			echo "review-commits: OpenAI refused $reviewer (cybersecurity), trying again with $codex_refusal_model -c daybreak=true"
 			continue
 		fi
 		unset "pending[$i]" "files[$i]"

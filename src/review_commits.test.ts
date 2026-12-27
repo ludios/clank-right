@@ -502,7 +502,7 @@ describe("review-commits", () => {
 		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing, { FAKE_STOPPED: refused, FAKE_ERROR: error });
 		expect(result.stderr).toBe("");
 		expect(result.status).toBe(status);
-		const notice = "\nreview-commits: " + refused + " flagged cybersecurity, trying again with " + CODEX_REFUSAL_MODEL + " -c daybreak\n";
+		const notice = "\nreview-commits: OpenAI refused " + refused + " (cybersecurity), trying again with " + CODEX_REFUSAL_MODEL + " -c daybreak=true\n";
 		expect(result.stdout.split(notice).length).toBe(2);
 		expect(result.stdout.split("\n=== " + refused).length).toBe(2);
 		expect(result.stdout).toContain("\n=== " + refused + " (by " + CODEX_REFUSAL_MODEL + ") (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
