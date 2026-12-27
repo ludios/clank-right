@@ -112,8 +112,8 @@ Every option has a default, so an empty header is valid.
 | `color_scheme` | `"both"`     | `"light"`, `"dark"`, or `"both"`, for the `"2010"` web design.                                       |
 | `sandbox_note` | `""`         | Appended to the sandbox hostname bullet, e.g. `"you're unable to hit production"`.                   |
 | `tools_extra`  | `[]`         | Installed tools worth mentioning, e.g. `["ffmpeg"]`; listed after `uv`.                              |
-| `providers`    | `["anthropic", "openai", "google"]` | The companies whose reviewers may review the repository's commits, at least one. For example, `["anthropic", "openai"]` leaves out the Gemini review, even where `reviewers_extra` names it. `review-commits` reads this from the `AGENTS.md` in the working tree, so a change to it works at once, even before `clank-right update`. Without `"openai"`, `AGENTS.md` doesn't suggest asking Astra either. The skill `think-and-decide` sends its questions, which can quote the repository's code, only to these companies too. |
-| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there, or whose provider isn't in `providers`, changes nothing. |
+| `providers`    | `["anthropic", "openai", "google"]` | The companies whose reviewers may review the repository's commits, at least one. For example, `["anthropic", "openai"]` leaves out the Gemini review, even where `reviewers_extra` names it. The only `google` reviewer is optional, so `["google"]` needs a `reviewers_extra` that names it. `review-commits` reads this from the `AGENTS.md` in the working tree, so a change to it works at once, even before `clank-right update`. Without `"openai"`, `AGENTS.md` doesn't suggest asking Astra either. The skill `think-and-decide` sends its questions, which can quote the repository's code, only to these companies too. |
+| `reviewers_extra` | `[]`      | Optional reviewers that the `review-commits` commands in "Code review after each commit" add, each with an `--extra`, e.g. `["gpt-6.3-astra:general"]` for the expensive Astra review, or `["gemini-4-neon-high:general"]` for the Gemini review; each must be a word of `codex_reviewers`, `claude_reviewers` or `agy_reviewers` in `bin/review-commits`, or `review-commits` refuses to run; a word of a reviewer that isn't in `optional_reviewers` there, or whose provider isn't in `providers`, changes nothing. |
 
 Facts that change over time (model names, the installed tools, the
 curl-impersonate binary) are `set` at the top of `templates/AGENTS.md.vto`. The
@@ -157,7 +157,7 @@ once, except each reviewer of its `optional_reviewers`, which reviews only if an
 reviews go. The repository's `providers` option can leave out the reviewers in
 `codex_reviewers` (`openai`), `claude_reviewers` (`anthropic`) or
 `agy_reviewers` (`google`); a repository whose `AGENTS.md` clank-right doesn't
-manage gets them all. To change the reviewers, edit those four
+manage gets those of all three. To change the reviewers, edit those four
 lists. Renaming or
 removing a reviewer, or changing a codex or agy reviewer's MODEL or FOCUS, makes
 `review-commits` refuse to run in each repository whose `reviewers_extra` names
@@ -200,7 +200,7 @@ doesn't recognize that model, so it limits each of the model's responses to
 Each agy reviewer is `MODEL:FOCUS` too, and gets the same prompt as a codex
 reviewer, followed by a note on the sandbox that agy runs commands in. `agy` is
 the CLI of Google's Antigravity; `agy models` lists the models, one for each
-reasoning effort. `agy` must be on the `PATH`, and logged in with a login that it
+reasoning effort. Where an agy reviewer reviews, `agy` must be on the `PATH`, and logged in with a login that it
 keeps in a file: run `agy` once in an SSH session, or with
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` set, since it otherwise keeps its login in
 the desktop's keyring, which `review-commits` doesn't use. That sandbox
