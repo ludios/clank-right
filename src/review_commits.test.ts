@@ -502,7 +502,7 @@ describe("review-commits", () => {
 		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing, { FAKE_STOPPED: refused, FAKE_ERROR: error });
 		expect(result.stderr).toBe("");
 		expect(result.status).toBe(status);
-		const notice = "\nreview-commits: OpenAI refused the review by " + refused + " as a possible cybersecurity risk, so " + CODEX_REFUSAL_MODEL + " reviews in its place, with Daybreak on\n";
+		const notice = "\nreview-commits: " + refused + " flagged cybersecurity, trying again with " + CODEX_REFUSAL_MODEL + " -c daybreak\n";
 		expect(result.stdout.split(notice).length).toBe(2);
 		expect(result.stdout.split("\n=== " + refused).length).toBe(2);
 		expect(result.stdout).toContain("\n=== " + refused + ", by " + CODEX_REFUSAL_MODEL + " (exit status " + status + "): " + path + "\nreview by " + refused + "\n");
@@ -525,7 +525,7 @@ describe("review-commits", () => {
 		const error = "ERROR: This content was flagged for possible cybersecurity risk. If\nend of the quoted file\nERROR: You've hit your usage limit.\ntokens used\n1,234";
 		const result = review_commits([...EVERY_EXTRA, "HEAD"], "", { FAKE_STOPPED: stopped, FAKE_ERROR: error });
 		expect(result.status).toBe(1);
-		expect(result.stdout).not.toContain("reviews in its place");
+		expect(result.stdout).not.toContain("trying again with");
 		expect(result.stdout).toContain("\n=== " + stopped + " (exit status 1): ");
 		expect(await call_of(stopped)).toContain("arg daybreak=false\n");
 	});
