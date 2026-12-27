@@ -90,8 +90,8 @@ const CODEX_REFUSAL_MODEL = value_in(SCRIPT_TEXT, "codex_refusal_model");
  * $FAKE_AGY_STDOUT is set (even to nothing), prints that instead. If
  * $FAKE_HOLDS is set and the file $FAKE_HOLDS/WORD exists, it then waits until
  * that file is gone. It exits with status 1 if its WORD is $FAKE_FAIL. If its
- * WORD is $FAKE_REFUSED and its arguments don't turn Daybreak on, it fails as
- * codex does when OpenAI refuses to go on, instead of printing a review.
+ * WORD is $FAKE_STOPPED and its arguments don't have daybreak=true, it instead
+ * prints $FAKE_ERROR to stderr, and exits with status 1 without a review.
  */
 const FAKE_REVIEWER = `#!/usr/bin/env bash
 reviewer=$(basename "$(dirname "$(readlink /proc/$$/fd/2)")")
@@ -116,8 +116,8 @@ fi
 } > "$CALLS/.$reviewer"
 mv "$CALLS/.$reviewer" "$CALLS/$reviewer"
 echo "transcript of $reviewer" >&2
-if [[ $reviewer == "$FAKE_REFUSED" && " $* " != *" daybreak=true "* ]]; then
-	printf '%s\\n' "ERROR: This content was flagged for possible cybersecurity risk. If" "tokens used" "1,234" >&2
+if [[ $reviewer == "$FAKE_STOPPED" && " $* " != *" daybreak=true "* ]]; then
+	echo "$FAKE_ERROR" >&2
 	exit 1
 fi
 if [[ \${0##*/} == agy ]]; then
@@ -244,7 +244,7 @@ afterEach(async () => {
 });
 
 /**
- * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL and FAKE_REFUSED (a reviewer's word each), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_STDOUT (what each fake `agy` prints, instead of a review).
+ * @param fake More environment variables, for the fake reviewers (see FAKE_REVIEWER): FAKE_FAIL and FAKE_STOPPED (a reviewer's word each), FAKE_ERROR (what the reviewer FAKE_STOPPED prints to stderr), FAKE_HANG (set to anything), FAKE_HOLDS (a directory), and FAKE_AGY_STDOUT (what each fake `agy` prints, instead of a review).
  * @returns The environment for review-commits, with the fake reviewers on PATH.
  */
 function script_env(fake: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -312,7 +312,7 @@ describe("review-commits", () => {
 		}
 		for (const [reviewer, model, focus] of CODEX_TRIPLES) {
 			const call = await call_of(reviewer);
-			expect(call).toContain("arg exec\narg -c\narg daybreak=false\narg -c\narg model=" + model + "\narg -c\narg model_reasoning_effort=xhigh\narg -\n");
+			expect(call).toContain("arg exec\narg --color\narg never\narg -c\narg daybreak=false\narg -c\narg model=" + model + "\narg -c\narg model_reasoning_effort=xhigh\narg -\n");
 			expect(call).toContain("stdin " + tmp + "/review-commits.");
 			for (const option of ["--unshare-pid", "--tmpfs\nsandbox " + home, "--tmpfs\nsandbox /tmp", "--tmpfs\nsandbox " + tmp, "--dir\nsandbox " + home + "/.codex", "--ro-bind\nsandbox " + repo + "/.git/objects"]) {
 				expect(call).toContain("sandbox " + option + "\n");
@@ -489,16 +489,18 @@ describe("review-commits", () => {
 	});
 
 	it.each([
-		["reviews", "", 0],
-		["fails, without starting it again", CODEX_WORDS.at(-1)!, 1],
-	])("has codex_refusal_model review with Daybreak on where OpenAI refused a codex reviewer's review, and prints that review when that model %s", async (_, failing, status) => {
+		["OpenAI's wording", "content was", "that review succeeds", "", 0],
+		["Codex's wording", "request has been", "that review succeeds", "", 0],
+		["OpenAI's wording", "content was", "that review fails, without starting another one", CODEX_WORDS.at(-1)!, 1],
+	])("has codex_refusal_model review with Daybreak on where OpenAI refused a codex reviewer's review, in %s (%s), and prints that review when %s", async (_, wording, __, failing, status) => {
 		const refused = CODEX_WORDS.at(-1)!;
 		const commit = await git(repo, "rev-parse", "HEAD");
 		const path = review_path(refused, commit);
+		const error = "ERROR: This " + wording + " flagged for possible cybersecurity risk. If\ntokens used\n1,234";
 		// The log of an earlier run, which this run replaces
 		await mkdir(join(path, ".."), { recursive: true });
 		await writeFile(path + ".log", "earlier\n");
-		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing, { FAKE_REFUSED: refused });
+		const result = review_commits([...EVERY_EXTRA, "HEAD"], failing, { FAKE_STOPPED: refused, FAKE_ERROR: error });
 		expect(result.stderr).toBe("");
 		expect(result.status).toBe(status);
 		const notice = "\nreview-commits: OpenAI refused the review by " + refused + " as a possible cybersecurity risk, so " + CODEX_REFUSAL_MODEL + " reviews in its place, with Daybreak on\n";
@@ -509,11 +511,21 @@ describe("review-commits", () => {
 			expect(result.stdout).toContain("review by " + reviewer + "\n");
 		}
 		const call = await call_of(refused);
-		expect(call).toContain("arg exec\narg -c\narg daybreak=true\narg -c\narg model=" + CODEX_REFUSAL_MODEL + "\n");
+		expect(call).toContain("arg exec\narg --color\narg never\narg -c\narg daybreak=true\narg -c\narg model=" + CODEX_REFUSAL_MODEL + "\n");
 		expect(call).toContain("stdin text:\nYou are reviewing code changes made by another engineer: commit " + commit + " (HEAD) in this repository.");
 		const transcript = "transcript of " + refused + "\n";
-		expect(await readFile(path + ".log", "utf8")).toBe(transcript + "ERROR: This content was flagged for possible cybersecurity risk. If\ntokens used\n1,234\n" + transcript);
+		expect(await readFile(path + ".log", "utf8")).toBe(transcript + error + "\n" + transcript);
 		expect(await readdir(tmp)).toEqual([]);
+	});
+
+	it("counts a codex reviewer as failed, without a second review, when its log only quotes a refusal before another error", async () => {
+		const stopped = CODEX_WORDS.at(-1)!;
+		const error = "ERROR: This content was flagged for possible cybersecurity risk. If\nend of the quoted file\nERROR: You've hit your usage limit.\ntokens used\n1,234";
+		const result = review_commits([...EVERY_EXTRA, "HEAD"], "", { FAKE_STOPPED: stopped, FAKE_ERROR: error });
+		expect(result.status).toBe(1);
+		expect(result.stdout).not.toContain("reviews in its place");
+		expect(result.stdout).toContain("\n=== " + stopped + " (exit status 1): ");
+		expect(await call_of(stopped)).toContain("arg daybreak=false\n");
 	});
 
 	it.each([

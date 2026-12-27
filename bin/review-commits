@@ -368,14 +368,15 @@ show_review_copy() {
 # and add its stderr to $3.log. The arguments after $3 are more options for
 # `codex exec`. Sets `$!` to its PID. Uses main's `sandbox` and `codex_options`.
 start_codex() {
-	setsid "${sandbox[@]}" "${codex_options[@]}" codex exec "${@:4}" -c "model=$1" -c model_reasoning_effort=xhigh - < "$2" > "$3" 2>> "$3.log" &
+	setsid "${sandbox[@]}" "${codex_options[@]}" codex exec --color never "${@:4}" -c "model=$1" -c model_reasoning_effort=xhigh - < "$2" > "$3" 2>> "$3.log" &
 }
 
 # Succeeds if the codex whose stderr is in the file $1 ended because OpenAI
 # refused to go on. Codex prints that error last, before the count of the tokens
 # that it used; the lines above may quote the same words from the repository.
+# The error has OpenAI's wording ("content was"), or if OpenAI sent none, Codex's.
 codex_refused() {
-	tail -n 4 "$1" | grep -q '^ERROR: This content was flagged for possible cybersecurity risk'
+	tail -n 4 "$1" | grep -E '^ERROR: This (content was|request has been) flagged for possible cybersecurity risk' > /dev/null
 }
 
 # Stops every reviewer still running, together with the processes it started,
