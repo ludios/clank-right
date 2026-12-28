@@ -298,10 +298,13 @@ make_sandbox() {
 # in it, these options show config.toml, read-only, and auth.json and auth.lock,
 # writable.
 codex_home_options() {
-	# To save refreshed tokens, codex rewrites auth.json in place while it holds
-	# a lock on auth.lock. All codex reviewers share this auth.lock, so that
-	# their refreshes don't race. Create it if it is missing, because --bind-try
-	# skips a missing file.
+	# Codex saves refreshed tokens in auth.json while it holds a lock on
+	# auth.lock, so all codex reviewers share both files. Create auth.lock if it
+	# is missing, because --bind-try skips a missing file.
+	#
+	# FIXME: codex 0.180.0 can't save refreshed tokens here. It renames a new
+	# file over auth.json, which fails with EBUSY, because auth.json is a mount.
+	# See "ai-notes/Codex can't save its login in the sandbox.md".
 	if [[ -d $codex_home ]]; then
 		: >> "$codex_home/auth.lock"
 	fi

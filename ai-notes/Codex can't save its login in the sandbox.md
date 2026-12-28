@@ -1,0 +1,9 @@
+# Codex can't save its login in the sandbox
+
+Found on 2026-12-28 with codex 0.180.0; not fixed yet. It is probably why every codex on the machine stops working about every ten days, until the user logs in again.
+
+- What the code does: `codex_home_options` in `bin/review-commits` binds `~/.codex/auth.json` into each sandbox as a single file. To save refreshed tokens, codex writes a new file beside auth.json and renames it over auth.json (`write` in `codex-rs/login/src/auth/storage.rs`, at the tag `rust-v0.180.0`). In a bwrap sandbox with the same mounts, `mv` over that file fails with "Device or resource busy", though writing into the file works.
+- What probably follows: a reviewer whose access token is about to expire (codex refreshes 5 minutes before that) has OpenAI replace the refresh token, and then can't save the new one. `~/.codex/auth.json` still has the old one, which no longer works, for a codex outside the sandbox either.
+- What we saw: 102 logs in `~/.ai-code-reviews` end with "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again." The first such log on each day that has any: 2026-11-16 16:27, 2026-11-17 02:12, 2026-11-27 15:14, 2026-12-07 19:38 and 2026-12-18 01:19 (UTC), so mostly ten days apart. `last_refresh` in auth.json is 2026-12-18 08:20. If the access token lasts ten days, the next refresh is due at about 08:20 on 2026-12-28.
+- What we didn't check: we haven't watched a reviewer refresh its login in the sandbox. Two codex processes that refresh at the same moment could cause the same error, because codex takes the lock on auth.lock only to save the tokens, after the request.
+- A possible fix: bind codex's directory itself, writable, and hide everything else in it, as `claude_home_options` does for claude. Then the rename works, and `auth.lock` is shared as before.
