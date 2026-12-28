@@ -5,22 +5,23 @@
 #   review-commits [--extra REVIEWER]... COMMIT
 #   review-commits [--extra REVIEWER]... BASE..LAST
 #
-#   BASE..LAST means the commits that `git log BASE..LAST` shows: those after
-#   BASE, up to and including LAST. BASE must be an ancestor of LAST, and not
-#   LAST itself.
+#   BASE..LAST means the commits that `git log BASE..LAST` shows, which include
+#   LAST but not BASE. BASE must be an ancestor of LAST, and not LAST itself.
 #
-#   Needs bash 5.3 or later, and bwrap and jq on PATH.
+#   Needs bash 5.3 or later, and on PATH: git, bwrap, jq, setsid, and the CLI of
+#   each reviewer (codex, claude or agy).
 #
 # Reviewers:
 #   Each word of the lists codex_reviewers, claude_reviewers and agy_reviewers
 #   below is a reviewer. By default, all of them review at once, except those
 #   that are also in optional_reviewers. To add one of those, name it by its
 #   word, e.g. --extra gpt-6.3-astra:general. An --extra that names a reviewer
-#   that isn't optional changes nothing.
+#   that isn't optional changes nothing, and one that names no reviewer is an
+#   error.
 #
-#   If clank-right manages the AGENTS.md of the current repository, the option
-#   `providers` in its header (by default, all three) decides whose reviewers
-#   may review, whatever --extra names:
+#   If clank-right manages the AGENTS.md in the working tree of the current
+#   repository, the option `providers` in its header (by default, all three)
+#   decides whose reviewers may review, whatever --extra names:
 #
 #     openai     codex_reviewers
 #     anthropic  claude_reviewers
@@ -33,9 +34,9 @@
 #   show_review_copy).
 #
 # Output:
-#   Prints each review once it is finished, one at a time, and then names the
-#   reviewers whose reviews aren't printed yet. Saves these files in
-#   ~/.ai-code-reviews:
+#   Prints each review as soon as it is finished, one review at a time. After
+#   each, names the reviewers whose reviews aren't printed yet, if any. Saves
+#   these files in ~/.ai-code-reviews:
 #
 #     DIR/NAME                  the review
 #     DIR/NAME.log              codex: the transcript; agy: stderr of agy and jq
@@ -54,11 +55,12 @@
 #   130  stopped by SIGINT
 #   143  stopped by SIGTERM
 #
-#   If another command fails before the reviews start, such as `git clone`, the
-#   script exits with the status of that command.
+#   If the script stops because another command failed, such as `git clone`, it
+#   exits with the status of that command.
 #
-#   On SIGINT or SIGTERM, stops every reviewer together with the processes that
-#   it started. Deletes the clone before it exits.
+#   However the script ends, it first stops each reviewer that is still running,
+#   together with the processes that the reviewer started, and deletes the
+#   clone.
 
 set -euo pipefail
 
@@ -149,6 +151,8 @@ tmp=
 codex_home=${CODEX_HOME:-$HOME/.codex}
 claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 agy_dir=$HOME/.gemini
+
+# ---- Functions ----
 
 # Prints the message $1 to stderr, then exits with status 2.
 die() {
@@ -270,8 +274,9 @@ make_sandbox() {
 	# Show the directories on PATH, and ~/.rustup, which has the toolchains that
 	# rustup's rustc and cargo run. If `claude`, `codex` or `agy` on PATH is a
 	# link, as with Claude's native installer, also show the directory of the
-	# file that it links to. may_show_dir leaves out what is outside the home
-	# directory (the sandbox shows that already) and what must stay hidden.
+	# file that it links to. may_show_dir leaves out the directories that must
+	# stay hidden, and those outside the home directory, which need nothing here
+	# unless they are in a temporary directory: then they stay hidden too.
 	#
 	# Any other link from a PATH directory to a file that is still hidden, such
 	# as uv's ~/.local/bin/python3, is broken in the sandbox.
@@ -329,7 +334,8 @@ may_show_file() {
 # The options show the reviewer:
 #
 # - of claude's directory: its login, settings, instructions (CLAUDE.md),
-#   plugins, skills, agents and commands, and its config (.claude.json);
+#   plugins, skills, agents and commands, and its config (.claude.json) if that
+#   is there;
 # - read-only, each file that claude's settings name, such as a hook's script,
 #   if may_show_file allows it;
 # - read-only, claude_hook_files.
@@ -423,8 +429,8 @@ agy_home_options() {
 
 	# Outside an SSH session, agy would look for its login in the desktop's
 	# keyring rather than in these files, if this variable weren't set. The
-	# files are read-only: if the login has expired, agy refreshes it, can't
-	# save the new one, and goes on without saving it.
+	# files are read-only: if the access token has expired, agy refreshes it,
+	# can't save the new one, and goes on without saving it.
 	agy_options=(--setenv AGY_CLI_FORCE_FILE_TOKEN_STORAGE 1)
 	for file in antigravity-oauth-token-unified antigravity-oauth-token-unified-session; do
 		file=$agy_dir/antigravity-cli/$file
@@ -442,15 +448,15 @@ agy_home_options() {
 		fi
 	done
 
-	# The mode "" is agy's default mode, which runs commands only in agy's
-	# sandbox. We set it because some accounts start in the mode "auto", which
-	# also runs commands outside that sandbox.
+	# Have agy run commands only in its sandbox. The mode "" is agy's default
+	# mode. We set it because some accounts start in the mode "auto", which also
+	# runs commands outside that sandbox.
 	agy_settings=$(jq -cn '{agentMode: "", toolPermission: "proceed-in-sandbox", enableTerminalSandbox: true, permissions: {allow: [$ARGS.positional[] | "read_file(\(.))"]}}' --args "${readable[@]}")
 }
 
 # Prints the prompt that has a codex or agy reviewer with focus $1 review $2,
-# such as "commit HASH (HEAD)". $3 is the directory of the prompts, which has
-# $1.md and common.md.
+# such as "commit HASH (HEAD)". $3 is the directory of the prompts. The prompt
+# says what to review, and then has $1.md and common.md from that directory.
 print_prompt() {
 	echo "You are reviewing code changes made by another engineer: $2 in this repository. Use git to see the changes and their commit messages."
 	echo
@@ -508,9 +514,9 @@ codex_refused() {
 cleanup() {
 	local pid
 	# setsid made each reviewer the leader of a process group of its own, whose
-	# ID is the reviewer's PID, so `kill -- -PID` signals the whole group.
-	# `jobs -pr` leaves out the reviewers that have exited, because the system
-	# may have reused their PIDs.
+	# ID is the reviewer's PID, so `kill -- -PID` signals the whole group. Get
+	# the PIDs from `jobs -pr`, which lists only running reviewers: the system
+	# may have reused the PIDs of the others.
 	for pid in $(jobs -pr); do
 		kill -TERM -- "-$pid" 2>/dev/null || true
 	done
@@ -597,10 +603,10 @@ main() {
 		fi
 	done
 
-	# Lookup tables. The keys of all but word_in are words of reviewers:
-	#   words     every reviewer
-	#   optional  the reviewers in optional_reviewers
-	#   extra     what each --extra names
+	# Lookup tables:
+	#   words     every reviewer, by its word
+	#   optional  the reviewers in optional_reviewers, by their words
+	#   extra     what each --extra names, also if no reviewer has that word
 	#   word_in   the reviewer's word, by the DIR of its reviews
 	# `unknown` has the words of --extra that aren't in `words`.
 	local -A words=() word_in=() optional=() extra=()
@@ -678,8 +684,8 @@ main() {
 	#   pending[I]     the reviewer, as the messages name it
 	#   files[I]       the file of the review
 	#   index_of[PID]  I, by the PID of the reviewer
-	#   refusable[I]   the prompt of a codex reviewer, while codex_refusal_model
-	#                  may still repeat its review
+	#   refusable[I]   the prompt of a codex reviewer, until codex_refusal_model
+	#                  repeats its review
 	# The prompts in refusable aren't in files in $tmp, because every reviewer
 	# can write there.
 	local -a pending=() files=()
@@ -715,7 +721,9 @@ main() {
 		# /code-review runs in a subagent. If the environment or the user's
 		# settings set CLAUDE_CODE_SUBAGENT_MODEL, the subagent uses that model
 		# instead of --model. --settings overrides both, so that the reviewer's
-		# model (or the fallback model) reviews.
+		# model (or the fallback model) reviews. --effort asks for xhigh for
+		# every model, and `modelSettings` caps the effort of the fallback
+		# model.
 		settings=$(jq -cn --arg model "$model" --arg fallback "$claude_fallback_model" --arg effort "$claude_fallback_effort" \
 			'{env: {CLAUDE_CODE_SUBAGENT_MODEL: $model}, modelSettings: {($fallback): {maxEffortLevel: $effort}}}')
 		# Stdin is /dev/null so that claude doesn't wait for input
