@@ -16,6 +16,8 @@ Welcome. Before starting or resuming, check what `hostname` outputs.
 
 If this machine is too overloaded for benchmarks, ssh into `aclank`.
 
+To build, test or benchmark your edits on another machine, run `syncwait DEVICE && ssh HOST ...` in this repo.
+
 List the project's ai-notes/ (if it exists) and read what look relevant to the task.
 
 # Thinking and notes
