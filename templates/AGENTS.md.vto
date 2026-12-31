@@ -18,9 +18,10 @@ Whitespace discipline, since the output is not post-processed: an optional
 block starts with a blank line and ends without one, so that the fixed text
 around it reads the same whether or not the block is emitted.
 #}}
-{{ set curl_chrome  = "curl_chrome152" }}
-{{ set claude_model = "Claude Mythos 5.2" }}
-{{ set astra_model  = "gpt-6.3-astra" }}
+{{ set curl_chrome   = "curl_chrome152" }}
+{{ set claude_model  = "Claude Mythos 5.2" }}
+{{ set astra_model   = "gpt-6.3-astra" }}
+{{ set refusal_model = "gpt-6-sol" }}
 {{ set tools = ["ripgrep", "ripgrep-all", "node", "deno", "pnpm", ...(package_manager == "bun" ? ["bun"] : []), "oxfmt", "oxlint", "jq", "python3", "uv", ...tools_extra, "psql", "ephemeralpg (bin: pg_tmp)", "google-chrome", "curl-impersonate", "gcc", "go", "rustc", "cargo", "patchelf", "zip", "unzip", "zstd", "dmesg", "perf", "hyperfine", "codex", "claude", "gh"] }}
 {{# What the options imply. #}}
 {{ set ours    = conventions == "ours" }}
@@ -113,6 +114,8 @@ If you're Claude and are spending a lot of time in hairy / complex code, ask Ast
 Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
 
 `-c project_doc_max_bytes=0` keeps AGENTS.md out of Astra's context, because AGENTS.md may make OpenAI refuse more prompts. So copy into the prompt whatever Astra needs from this file, such as the rules that its answer should follow.
+
+If OpenAI refuses the prompt ("flagged for possible cybersecurity risk" near the end of LOG_FILE), run the same command once more, with `-c model="{{ refusal_model }}" -c daybreak=true` in place of `-c model="{{ astra_model }}"`, and tell the user which model answered.
 
 Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
 {{ /if }}

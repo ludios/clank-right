@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_OPTIONS, LANGUAGES, split_header, type ProjectOptions } from "./config.ts";
 import { render, type RenderInput } from "./render.ts";
@@ -29,6 +30,12 @@ describe("render", () => {
 	it("says that Astra doesn't get AGENTS.md, right after the command that leaves it out", async () => {
 		const text = await render_with({});
 		expect(text).toMatch(/\n\tEOF\n\nKeep the prompt in the quoted heredoc\.[^\n]*\n\n`-c project_doc_max_bytes=0` keeps AGENTS\.md out of Astra's context[^\n]*copy into the prompt whatever Astra needs/);
+	});
+
+	it("has the model that repeats refused reviews answer a prompt that OpenAI refused Astra", async () => {
+		const script = readFileSync(new URL("../bin/review-commits", import.meta.url), "utf8");
+		const refusal_model = /^codex_refusal_model=(\S+)$/m.exec(script)![1];
+		expect(await render_with({})).toContain("run the same command once more, with `-c model=\"" + refusal_model + "\" -c daybreak=true` in place of `-c model=\"gpt-6.3-astra\"`, and tell the user which model answered.\n");
 	});
 
 	it("omits Node and Python material for a project in neither", async () => {
