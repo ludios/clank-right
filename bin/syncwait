@@ -138,6 +138,7 @@ def wait(name, path, timeout):
         raise SyncError(f"{len(unscanned)} files of {folder['id']} couldn't be scanned, for example {unscanned[0]['path']}: {unscanned[0]['error']}")
 
     where = {"folder": folder["id"], "device": device["deviceID"]}
+    pause = 0.02
     while True:
         status = call("GET", "db/completion", **where)
         state = status["remoteState"]
@@ -149,7 +150,8 @@ def wait(name, path, timeout):
         check_connected()
         if time.monotonic() > deadline:
             raise SyncError(f"after {timeout:g} s, {name} still needs {needed} items of {folder['id']}")
-        time.sleep(0.02)
+        time.sleep(pause)
+        pause = min(pause * 1.2, 1)
 
 
 def main():
