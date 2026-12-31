@@ -255,6 +255,13 @@ the user a design question. The skill is
 [a repository of its own](https://github.com/ludios/think-and-decide), and its
 README says how to install it.
 
+## Using another machine
+
+The template tells agents to run `syncwait` before they build, test or
+benchmark their edits on another machine. It is `script/syncwait` in the branch
+`prime` of [our Syncthing fork](https://github.com/ludios/syncthing); link it
+into the `PATH` of every machine that agents run on.
+
 ## Changing the template
 
 Edit the templates in `templates/`, run `clank-right chatbots`, and commit the
