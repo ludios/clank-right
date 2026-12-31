@@ -164,9 +164,9 @@ removing a reviewer, or changing a codex or agy reviewer's MODEL or FOCUS, makes
 the reviewer's old word, until that `reviewers_extra` is fixed and
 `clank-right update` has regenerated that repository's `AGENTS.md`. Taking a
 reviewer out of `optional_reviewers` breaks nothing: an `--extra` that names a
-reviewer that isn't optional changes nothing. The first codex
-reviewer's model is the template's `astra_model`, and `codex_refusal_model` is
-its `refusal_model`, so change each pair together.
+reviewer that isn't optional changes nothing. The first model in
+`codex_reviewers` is the template's `astra_model`, and `codex_refusal_model` is
+the template's `refusal_model`; a test fails unless each pair is the same.
 In the clone, AGENTS.md is the copy that `clank-right review-copy` makes for
 the reviewers, unless it refuses to make one.
 

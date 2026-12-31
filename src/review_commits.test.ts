@@ -4,9 +4,10 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { A } from "ayy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PROVIDERS } from "./config.ts";
+import { DEFAULT_OPTIONS, PROVIDERS } from "./config.ts";
 import { git } from "./git.ts";
 import { AGENTS_MD, regenerate } from "./project.ts";
+import { render } from "./render.ts";
 import { until } from "./until.ts";
 
 const SCRIPT = join(import.meta.dirname, "..", "bin", "review-commits");
@@ -783,4 +784,11 @@ describe("review-commits", () => {
 		expect(await readdir(calls)).toEqual([]);
 		expect(await readdir(tmp)).toEqual([]);
 	});
+});
+
+it("names the same models for asking Astra in AGENTS.md as in review-commits", async () => {
+	const text = await render({ options_text: "", options: DEFAULT_OPTIONS, project_sections: [], web_design_body: "", in_code_review: false });
+	const [, astra_model] = CODEX_TRIPLES[0]!;
+	expect(text).toContain("\tcodex exec -c model=\"" + astra_model + "\" ");
+	expect(text).toContain("`-c model=\"" + CODEX_REFUSAL_MODEL + "\" -c daybreak=true` in place of `-c model=\"" + astra_model + "\"`");
 });
