@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Wait until another device has the files of a Syncthing folder as they are here.
+
+Usage: syncwait [--timeout SECONDS] DEVICE [PATH]
+
+  DEVICE     name of the other device in the Syncthing that runs here
+  PATH       any path in the folder (default: the current directory)
+  --timeout  give up after this many seconds (default: 60)
+
+Example: syncwait ra ~/code/project && ssh ra 'cd ~/code/project && cargo test'
+
+Exits with status 0 once DEVICE has every change made in the folder before
+syncwait was started, except to files that are ignored here or on DEVICE. If a
+file was changed on DEVICE too, DEVICE can have its own version of that file.
+
+Exits with status 1 if DEVICE can't get the changes, for example because it is
+paused or not connected, or because Syncthing can't read a file or the file
+changes while Syncthing reads it. Also does so at the timeout.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+
+# What the other device does if it won't get changes of a folder, for each such
+# remoteState in the answer to db/completion.
+REFUSALS = {"paused": "has paused", "notSharing": "doesn't share"}
+
+
+class SyncError(Exception):
+    """The other device doesn't have the files, or we can't find out."""
+
+
+class Syncthing:
+    """The REST API of the Syncthing that this user runs on this machine."""
+
+    def __init__(self):
+        pid = subprocess.run(["pgrep", "-o", "-x", "-u", str(os.getuid()), "syncthing"], capture_output=True, text=True).stdout.strip()
+        if not pid:
+            raise SyncError("Syncthing isn't running here")
+        with open(f"/proc/{pid}/cmdline") as f:
+            options = dict(arg.split("=", 1) for arg in f.read().split("\0") if arg.startswith("--") and "=" in arg)
+        home = options.get("--config") or options.get("--home") or os.path.expanduser("~/.local/state/syncthing")
+        gui = ET.parse(f"{home}/config.xml").getroot().find("gui")
+        # The option overrides the address in the config, which can be that of
+        # another machine if the config was copied from there.
+        self.address = options.get("--gui-address") or gui.findtext("address")
+        self.key = gui.findtext("apikey")
+        # Never use a proxy from the environment: it would get the API key.
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def call(self, method, path, timeout, **query):
+        """Return the decoded JSON answer to a request, or None if the answer is empty.
+
+        path is relative to /rest/, query has the URL parameters, and timeout is
+        in seconds.
+        """
+        url = f"http://{self.address}/rest/{path}?{urllib.parse.urlencode(query)}"
+        request = urllib.request.Request(url, method=method, headers={"X-API-Key": self.key})
+        try:
+            with self.opener.open(request, timeout=max(timeout, 0.1)) as response:
+                body = response.read()
+        except urllib.error.HTTPError as e:
+            raise SyncError(f"{path}: {e.read().decode().strip() or e}") from e
+        except OSError as e:
+            raise SyncError(f"{path}: {e}") from e
+        return json.loads(body) if body.strip() else None
+
+
+def find_folder(config, path):
+    """Return the innermost folder in config, the Syncthing configuration, that has path in it."""
+    path = os.path.realpath(path)
+    roots = {os.path.realpath(os.path.expanduser(folder["path"])): folder for folder in config["folders"]}
+    inside = [root for root in roots if os.path.commonpath([root, path]) == root]
+    if not inside:
+        raise SyncError(f"{path} isn't in a Syncthing folder")
+    return roots[max(inside, key=len)]
+
+
+def find_device(config, connections, folder, name):
+    """Return the device in config, the Syncthing configuration, that has this name and shares folder.
+
+    connections has the ID of each device except the one that runs here.
+    """
+    sharing = {device["deviceID"] for device in folder["devices"]} & connections.keys()
+    devices = [device for device in config["devices"] if device["deviceID"] in sharing]
+    named = [device for device in devices if device["name"] == name]
+    if len(named) != 1:
+        raise SyncError(f"{folder['id']} is shared with {len(named)} devices named {name}; it is shared with: {', '.join(sorted(device['name'] for device in devices))}")
+    return named[0]
+
+
+def wait(name, path, timeout):
+    """Return the ID of the folder that has path in it, once the device with this name has all of it.
+
+    timeout is in seconds.
+    """
+    deadline = time.monotonic() + timeout
+    syncthing = Syncthing()
+
+    def call(method, path, **query):
+        return syncthing.call(method, path, deadline - time.monotonic(), **query)
+
+    def connections():
+        return call("GET", "system/connections")["connections"]
+
+    config = call("GET", "config")
+    folder = find_folder(config, path)
+    device = find_device(config, connections(), folder, name)
+    if folder["paused"]:
+        raise SyncError(f"the folder {folder['id']} is paused here")
+    if folder["type"] in ("receiveonly", "receiveencrypted"):
+        raise SyncError(f"the folder {folder['id']} is {folder['type']} here, so changes made here aren't sent")
+    if device["paused"]:
+        raise SyncError(f"the device {name} is paused here, so it doesn't get changes from here")
+
+    def check_connected():
+        if not connections()[device["deviceID"]]["connected"]:
+            raise SyncError(f"the device {name} isn't connected")
+
+    check_connected()
+
+    # Once the scan is done, the device counts as needing whatever has changed,
+    # until it says that it has it. That leaves out files that failed to scan.
+    call("POST", "db/scan", folder=folder["id"])
+    errors = call("GET", "folder/errors", folder=folder["id"], perpage=1000000)["errors"] or []
+    # The others are about changes that this machine couldn't get.
+    unscanned = [error for error in errors if not error["error"].startswith("syncing: ")]
+    if unscanned:
+        raise SyncError(f"{len(unscanned)} files of {folder['id']} couldn't be scanned, for example {unscanned[0]['path']}: {unscanned[0]['error']}")
+
+    where = {"folder": folder["id"], "device": device["deviceID"]}
+    while True:
+        status = call("GET", "db/completion", **where)
+        state = status["remoteState"]
+        needed = status["needItems"] + status["needDeletes"]
+        if state == "valid" and needed == 0:
+            return folder["id"]
+        if state in REFUSALS:
+            raise SyncError(f"the device {name} {REFUSALS[state]} the folder {folder['id']}")
+        check_connected()
+        if time.monotonic() > deadline:
+            raise SyncError(f"after {timeout:g} s, {name} still needs {needed} items of {folder['id']}")
+        time.sleep(0.02)
+
+
+def main():
+    # The docstring describes the arguments, so argparse shouldn't list them too.
+    parser = argparse.ArgumentParser(usage=argparse.SUPPRESS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
+    parser.add_argument("device", help=argparse.SUPPRESS)
+    parser.add_argument("path", nargs="?", default=".", help=argparse.SUPPRESS)
+    parser.add_argument("--timeout", type=float, default=60, help=argparse.SUPPRESS)
+    parser.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    start = time.monotonic()
+    try:
+        folder = wait(args.device, args.path, args.timeout)
+    except SyncError as e:
+        sys.exit(f"syncwait: {e}")
+    print(f"syncwait: {args.device} has all of {folder} ({time.monotonic() - start:.2f} s)", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -257,10 +257,10 @@ README says how to install it.
 
 ## Using another machine
 
-The template tells agents to run `syncwait` before they build, test or
-benchmark their edits on another machine. It is `script/syncwait` in the branch
-`prime` of [our Syncthing fork](https://github.com/ludios/syncthing); link it
-into the `PATH` of every machine that agents run on.
+The template tells agents to run `bin/syncwait` before they build, test or
+benchmark their edits on another machine. It waits until Syncthing has delivered
+them there, or fails if it can't; the comment at its top says the rest. It needs
+`python3` and `pgrep`, and a Syncthing that the same user runs on this machine.
 
 ## Changing the template
 
