@@ -68,11 +68,11 @@ If you're Claude and are spending a lot of time in hairy / complex code, ask Ast
 
 Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
 
-`-c project_doc_max_bytes=0` keeps AGENTS.md out of Astra's context, because AGENTS.md may make OpenAI refuse more prompts. So copy into the prompt whatever Astra needs from this file, such as the rules that its answer should follow.
+`-c project_doc_max_bytes=0` keeps AGENTS.md out of Astra's context to avoid refusals. So copy into the prompt whatever Astra needs from this file, such as the rules that its answer should follow.
 
-If OpenAI refuses the prompt ("flagged for possible cybersecurity risk" near the end of LOG_FILE), run the same command once more, with `-c model="gpt-6-sol" -c daybreak=true` in place of `-c model="gpt-6.3-astra"`, and tell the user which model answered.
+If OpenAI refuses the prompt ("flagged" near the end of LOG_FILE), run the same with `-c model="gpt-6-sol" -c daybreak=true` in place of `-c model="gpt-6.3-astra"`.
 
-Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
+Note: Astra 6.3 is sometimes very misaligned; check everything in its answers.
 
 # The user isn't always right
 
