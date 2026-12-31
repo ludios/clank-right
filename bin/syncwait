@@ -28,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from typing import Any
 
 
 # What the other device does if it won't get changes of a folder, for each such
@@ -42,22 +43,22 @@ class SyncError(Exception):
 class Syncthing:
     """The REST API of the Syncthing that this user runs on this machine."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         pid = subprocess.run(["pgrep", "-o", "-x", "-u", str(os.getuid()), "syncthing"], capture_output=True, text=True).stdout.strip()
         if not pid:
             raise SyncError("Syncthing isn't running here")
         with open(f"/proc/{pid}/cmdline") as f:
             options = dict(arg.split("=", 1) for arg in f.read().split("\0") if arg.startswith("--") and "=" in arg)
         home = options.get("--config") or options.get("--home") or os.path.expanduser("~/.local/state/syncthing")
-        gui = ET.parse(f"{home}/config.xml").getroot().find("gui")
+        config = ET.parse(f"{home}/config.xml").getroot()
         # The option overrides the address in the config, which can be that of
         # another machine if the config was copied from there.
-        self.address = options.get("--gui-address") or gui.findtext("address")
-        self.key = gui.findtext("apikey")
+        self.address = options.get("--gui-address") or config.findtext("gui/address")
+        self.key = config.findtext("gui/apikey", "")
         # Never use a proxy from the environment: it would get the API key.
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(self, method, path, timeout, **query):
+    def call(self, method: str, path: str, timeout: float, **query: str | int) -> Any:
         """Return the decoded JSON answer to a request, or None if the answer is empty.
 
         path is relative to /rest/, query has the URL parameters, and timeout is
@@ -75,7 +76,7 @@ class Syncthing:
         return json.loads(body) if body.strip() else None
 
 
-def find_folder(config, path):
+def find_folder(config: dict[str, Any], path: str) -> dict[str, Any]:
     """Return the innermost folder in config, the Syncthing configuration, that has path in it."""
     path = os.path.realpath(path)
     roots = {os.path.realpath(os.path.expanduser(folder["path"])): folder for folder in config["folders"]}
@@ -85,7 +86,7 @@ def find_folder(config, path):
     return roots[max(inside, key=len)]
 
 
-def find_device(config, connections, folder, name):
+def find_device(config: dict[str, Any], connections: dict[str, Any], folder: dict[str, Any], name: str) -> dict[str, Any]:
     """Return the device in config, the Syncthing configuration, that has this name and shares folder.
 
     connections has the ID of each device except the one that runs here.
@@ -98,7 +99,7 @@ def find_device(config, connections, folder, name):
     return named[0]
 
 
-def wait(name, path, timeout):
+def wait(name: str, path: str, timeout: float) -> str:
     """Return the ID of the folder that has path in it, once the device with this name has all of it.
 
     timeout is in seconds.
@@ -106,10 +107,10 @@ def wait(name, path, timeout):
     deadline = time.monotonic() + timeout
     syncthing = Syncthing()
 
-    def call(method, path, **query):
+    def call(method: str, path: str, **query: str | int) -> Any:
         return syncthing.call(method, path, deadline - time.monotonic(), **query)
 
-    def connections():
+    def connections() -> dict[str, Any]:
         return call("GET", "system/connections")["connections"]
 
     config = call("GET", "config")
@@ -122,7 +123,7 @@ def wait(name, path, timeout):
     if device["paused"]:
         raise SyncError(f"the device {name} is paused here, so it doesn't get changes from here")
 
-    def check_connected():
+    def check_connected() -> None:
         if not connections()[device["deviceID"]]["connected"]:
             raise SyncError(f"the device {name} isn't connected")
 
@@ -154,7 +155,7 @@ def wait(name, path, timeout):
         pause = min(pause * 1.2, 1)
 
 
-def main():
+def main() -> None:
     # The docstring describes the arguments, so argparse shouldn't list them too.
     parser = argparse.ArgumentParser(usage=argparse.SUPPRESS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
     parser.add_argument("device", help=argparse.SUPPRESS)
