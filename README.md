@@ -259,8 +259,9 @@ README says how to install it.
 
 The template tells agents to run `bin/syncwait` before they build, test or
 benchmark their edits on another machine. It waits until Syncthing has delivered
-them there, or fails if it can't; the comment at its top says the rest. It needs
-`python3` and `pgrep`, and a Syncthing that the same user runs on this machine.
+them there, or fails if it can't; the comment at its top says the rest. Like
+`review-commits`, it must be on the `PATH` of every machine that agents run on.
+It needs Linux, `python3`, `pgrep`, and a Syncthing that the same user runs.
 
 ## Changing the template
 
