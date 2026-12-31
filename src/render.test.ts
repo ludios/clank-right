@@ -23,7 +23,12 @@ describe("render", () => {
 
 	it("gives a codex exec command for Astra whose prompt is a quoted heredoc", async () => {
 		const text = await render_with({});
-		expect(text).toContain("\tcodex exec -c model=\"gpt-6.3-astra\" -c model_reasoning_effort=\"xhigh\" -s read-only - 2> LOG_FILE <<'EOF'\n\tPROMPT\n\tEOF\n");
+		expect(text).toContain("\tcodex exec -c model=\"gpt-6.3-astra\" -c model_reasoning_effort=\"xhigh\" -c project_doc_max_bytes=0 -s read-only - 2> LOG_FILE <<'EOF'\n\tPROMPT\n\tEOF\n");
+	});
+
+	it("says that Astra doesn't get AGENTS.md, right after the command that leaves it out", async () => {
+		const text = await render_with({});
+		expect(text).toMatch(/\n\tEOF\n\nKeep the prompt in the quoted heredoc\.[^\n]*\n\n`-c project_doc_max_bytes=0` keeps AGENTS\.md out of Astra's context[^\n]*copy into the prompt whatever Astra needs/);
 	});
 
 	it("omits Node and Python material for a project in neither", async () => {
