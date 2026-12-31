@@ -62,11 +62,15 @@ If there's some obvious way to parallelize work without reducing quality, go wil
 
 If you're Claude and are spending a lot of time in hairy / complex code, ask Astra for help, with `run_in_background` (Astra can take several minutes):
 
-	codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="xhigh" -s read-only - 2> LOG_FILE <<'EOF'
+	codex exec -c model="gpt-6.3-astra" -c model_reasoning_effort="xhigh" -c project_doc_max_bytes=0 -s read-only - 2> LOG_FILE <<'EOF'
 	PROMPT
 	EOF
 
 Keep the prompt in the quoted heredoc. The shell then expands nothing in the prompt, and `codex exec` gets a stdin that ends (given a stdin that never ends, `codex exec` waits forever). Stdout gets only Astra's answer; LOG_FILE gets everything else that Astra did.
+
+`-c project_doc_max_bytes=0` keeps AGENTS.md out of Astra's context, because AGENTS.md may make OpenAI refuse more prompts. So copy into the prompt whatever Astra needs from this file, such as the rules that its answer should follow.
+
+If OpenAI refuses the prompt ("flagged for possible cybersecurity risk" near the end of LOG_FILE), run the same command once more, with `-c model="gpt-6-sol" -c daybreak=true` in place of `-c model="gpt-6.3-astra"`, and tell the user which model answered.
 
 Note: Astra 6.3 is known to be very misaligned; check everything in its answers.
 
